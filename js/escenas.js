@@ -42,7 +42,8 @@ float fbm2(vec2 p){ return 0.62*n2(p) + 0.38*n2(p*2.03+vec2(1.7,9.2)); }
 `;
 const CIELO_UNIFORMS_GLSL = /* glsl */`
 uniform vec3 uTop, uHorizon, uBottom, uSunDir, uSunColor, uCloudColor, uFlashDir;
-uniform float uSunInt, uStars, uClouds, uAurora, uTime, uAR, uFlash, uCloudSpeed, uCloudLow, uCal;
+uniform float uSunInt, uStars, uClouds, uAurora, uTime, uAR, uFlash, uCloudSpeed, uCloudLow, uCal, uCortina;
+uniform vec4 uVentanas[40];
 `;
 // El cielo "horneado": se pinta una sola vez por escenario en un cubo de 6 imágenes (como una foto 360)
 // y luego solo se lee. Así podemos usar nubes mucho más detalladas sin que cueste nada mientras juegas.
@@ -142,7 +143,11 @@ void main(){
   col += vec3(0.22, 0.24, 0.3) * uFlash * (1.0 - cov * 0.5);
   // el horizonte se funde con la niebla del paisaje (ya no se ve el corte entre el suelo y el cielo)
   col = mix(col, uFogCol + vec3(0.2) * uFlash, (1.0 - smoothstep(-0.03, 0.1, d.y)) * uFogMix);
-  float alpha = uAR > 0.5 ? smoothstep(0.12, 0.5, d.y) : 1.0;
+  // realidad mixta: la "cortina" baja el cielo virtual desde arriba; debajo de su orilla se ve tu cuarto
+  float orilla = 1.0 - 2.1 * uCortina;
+  float alpha = uAR > 0.5 ? smoothstep(orilla - 0.08, orilla + 0.08, d.y) : 1.0;
+  // ventanas pintadas a mano: ahí el cielo virtual se vuelve transparente y ves tu cuarto
+  if (uAR > 0.5) for (int i = 0; i < 40; i++) { vec4 v = uVentanas[i]; if (v.w > 0.0) alpha *= 1.0 - smoothstep(v.w - 0.012, v.w + 0.004, dot(d, v.xyz)); }
   gl_FragColor = vec4(col, alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -156,8 +161,9 @@ function crearCielo() {
     uTop: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uBottom: { value: new THREE.Color() },
     uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunColor: { value: new THREE.Color() }, uCloudColor: { value: new THREE.Color() },
     uFlashDir: { value: new THREE.Vector3(0, 1, 0) },
+    uVentanas: { value: Array.from({ length: 40 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uSunInt: { value: 1 }, uStars: { value: 0 }, uClouds: { value: 0 }, uAurora: { value: 0 },
-    uTime: G.uTime, uAR: { value: 0 }, uFlash: { value: 0 }, uCloudSpeed: { value: 0.012 }, uCloudLow: { value: 0.12 },
+    uTime: G.uTime, uAR: { value: 0 }, uCortina: { value: 0.35 }, uFlash: { value: 0 }, uCloudSpeed: { value: 0.012 }, uCloudLow: { value: 0.12 },
     uCal: G.uCal,
     uEnv: { value: rt.texture }, uRot: { value: 0 },
     uFogCol: { value: new THREE.Color() }, uFogMix: { value: 1 },

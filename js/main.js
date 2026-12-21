@@ -81,9 +81,31 @@ const app = {
   musica,
   accion,
   get clima() { return clima; },
+  get modoAR() { return modoAR; },
+  get cortina() { return cortina; },
+  get pintando() { return modoPintar; },
   get precipitacion() { return actual?.def.precipitacion || 'Lluvia'; },
   HORAS,
 };
+let cortina = parseFloat(localStorage.getItem('refugio_cortina') ?? '0.35');
+if (!(cortina >= 0 && cortina <= 1)) cortina = 0.35;
+function ponerCortina(v) {
+  cortina = Math.max(0, Math.min(1, v));
+  if (cielo) cielo.uniforms.uCortina.value = cortina;
+  clearTimeout(ponerCortina.t); ponerCortina.t = setTimeout(() => localStorage.setItem('refugio_cortina', cortina.toFixed(2)), 400);
+  panel.dibujar();
+}
+// ventanas "portal": en realidad mixta pintas con el control (o pellizcando) dónde quieres ver tu cuarto
+let modoPintar = false, nVentana = 0, ultimaVentana = 0;
+const _dirV = new THREE.Vector3(), _qV = new THREE.Quaternion();
+function pintarVentana(c, ahoraMs) {
+  if (ahoraMs - ultimaVentana < 60) return;
+  c.getWorldQuaternion(_qV); _dirV.set(0, 0, -1).applyQuaternion(_qV).normalize();
+  const arr = cielo.uniforms.uVentanas.value;
+  for (const v of arr) if (v.w > 0 && v.x * _dirV.x + v.y * _dirV.y + v.z * _dirV.z > 0.997) return;   // ya está pintado ahí
+  arr[nVentana % arr.length].set(_dirV.x, _dirV.y, _dirV.z, Math.cos(0.17)); nVentana++; ultimaVentana = ahoraMs;
+}
+function borrarVentanas() { for (const v of cielo.uniforms.uVentanas.value) v.set(0, 0, 0, 0); nVentana = 0; }
 const panel = new Panel(app);
 panel.grupo.visible = false;
 dolly.add(panel.grupo);
@@ -181,6 +203,7 @@ function aplicarModo() {
   actual.obj.efectos.visible = true;
   if (actual.obj.barca) actual.obj.barca.visible = !modoAR;
   cielo.uniforms.uAR.value = modoAR ? 1 : 0;
+  cielo.uniforms.uCortina.value = cortina;
   cielo.uniforms.uFogMix.value = modoAR ? 0 : 1;
   scene.fog = modoAR ? null : nieblaActual;
   renderer.setClearColor(0x000000, modoAR ? 0 : 1);
@@ -211,6 +234,10 @@ function accion(id) {
       break;
     }
     case 'ocultar': panel.ocultar(); break;
+    case 'pintar': modoPintar = !modoPintar; panel.dibujar(); break;
+    case 'borrarVentanas': borrarVentanas(); break;
+    case 'cortina-': ponerCortina(cortina - 0.1); break;
+    case 'cortina+': ponerCortina(cortina + 0.1); break;
     case 'recentrar': panel.pendienteColocar = true; break;
     case 'salir': renderer.xr.getSession()?.end(); break;
   }
@@ -237,8 +264,13 @@ const controladores = [0, 1].map(i => {
   const punto = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
   punto.name = 'punto'; punto.visible = false;
   c.add(linea, punto);
-  c.addEventListener('select', () => panel.click(c));
-  c.addEventListener('squeeze', () => panel.alternar());
+  c.addEventListener('selectstart', () => { const h = panel.hover.get(c); if (h === 'asa') panel.agarrar(c); else if (!h) c.userData.pinta = true; });
+  c.addEventListener('selectend', () => { c.userData.pinta = false; if (panel.agarradoPor === c) panel.soltar(renderer.xr.getCamera()); });
+  c.addEventListener('select', () => { if (!panel.recienSoltado) panel.click(c); panel.recienSoltado = false; });
+  c.addEventListener('squeezestart', () => { const h = panel.hover.get(c); if (h && panel.abierto) panel.agarrar(c); else c.userData.alternar = true; });
+  c.addEventListener('squeezeend', () => { if (panel.agarradoPor === c) { panel.soltar(renderer.xr.getCamera()); panel.recienSoltado = false; } else if (c.userData.alternar) panel.alternar(); c.userData.alternar = false; });
+  c.addEventListener('connected', ev => { c.userData.fuente = ev.data; });
+  c.addEventListener('disconnected', () => { c.userData.fuente = null; });
   dolly.add(c);
   return c;
 });
@@ -401,6 +433,12 @@ renderer.setAnimationLoop(ahora => {
   if (vr) {
     if (panel.pendienteColocar && camPos.y > 0.2) { panel.colocar(cam); panel.mostrar(); panel.pendienteColocar = false; }
     panel.update(controladores, t);
+    if (modoAR && modoPintar) for (const c of controladores) if (c.userData.pinta && !panel.hover.get(c)) pintarVentana(c, ahora);
+    if (modoAR) for (const c of controladores) {
+      const gp = c.userData.fuente?.gamepad; if (!gp || panel.agarradoPor) continue;
+      const y = gp.axes?.[3] ?? 0;
+      if (Math.abs(y) > 0.25) ponerCortina(cortina - y * dt * 0.6);
+    }
   }
   renderer.render(scene, camera);
 });

@@ -54,8 +54,15 @@ export class Panel {
     this.fpsMesh.position.set(0, ancho * H / W / 2 - 0.037, 0.001);
     this.fpsMesh.visible = false;
     this._fpsTxt = '';
+    // barra para agarrar y mover el panel (con el gatillo o pellizcando)
+    this.asa = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.022, 0.012),
+      new THREE.MeshBasicMaterial({ color: 0xdde8f5, transparent: true, opacity: 0.55, depthTest: false, fog: false }));
+    this.asa.renderOrder = 11;
+    this.asa.position.set(0, -ancho * H / W / 2 - 0.035, 0);
     this.grupo = new THREE.Group();
-    this.grupo.add(this.mesh, this.orbe, this.fpsMesh);
+    this.grupo.add(this.mesh, this.orbe, this.fpsMesh, this.asa);
+    this.agarradoPor = null;
+    this.recienSoltado = false;
     this.botones = [];
     this.hover = new Map();
     this.abierto = true;
@@ -98,7 +105,7 @@ export class Panel {
   // Redibuja el panel solo si algo de lo que muestra cambió (subir la imagen a la GPU es lo que da tirones).
   dibujar(forzar = false) {
     const g = this.g, a = this.app, e = a.musica.estado;
-    const firma = [a.escenaId, a.volAmb, a.calidad, a.balanceo, e.nombre, e.reproduciendo, e.listo, e.error, JSON.stringify(a.clima), ...[...this.hover.values()].map(v => v === '__panel' ? '' : v)].join('|');
+    const firma = [a.escenaId, a.volAmb, a.calidad, a.balanceo, a.modoAR, a.cortina, a.pintando, e.nombre, e.reproduciendo, e.listo, e.error, JSON.stringify(a.clima), ...[...this.hover.values()].map(v => v === '__panel' ? '' : v)].join('|');
     if (!forzar && firma === this._firma) return;
     this._firma = firma;
     this.botones = [];
@@ -150,15 +157,17 @@ export class Panel {
     // fila inferior
     const abajo = [['ocultar', 'Ocultar'], ['recentrar', 'Traer panel'], ['calidad', 'Calidad: ' + a.calidad]];
     if (a.escenaId === 'altamar') abajo.push(['balanceo', 'Balanceo: ' + a.balanceo]);
+    if (a.modoAR) abajo.splice(2, 1, ['cortina-', 'Cortina ▲'], ['cortina+', 'Cortina ▼ ' + Math.round(a.cortina * 100) + '%']);
     abajo.push(['salir', 'Salir']);
+    if (a.modoAR) { abajo.splice(1, 0, ['pintar', a.pintando ? 'Pintando ✓' : 'Pintar ventana'], ['borrarVentanas', 'Borrar ventanas']); abajo.splice(abajo.findIndex(x => x[0] === 'ocultar'), 1); }
     const fw = (W - 80 - 12 * (abajo.length - 1)) / abajo.length;
-    abajo.forEach(([id, t], i) => this.boton(id, 40 + i * (fw + 12), 700, fw, 76, (g, cx, cy) => texto(g, t, cx, cy, abajo.length > 4 ? 19 : 22, { max: fw - 16 })));
+    abajo.forEach(([id, t], i) => this.boton(id, 40 + i * (fw + 12), 700, fw, 76, (g, cx, cy) => texto(g, t, cx, cy, abajo.length > 5 ? 16 : abajo.length > 4 ? 19 : 22, { max: fw - 16 })));
 
     this.tex.needsUpdate = true;
   }
 
-  mostrar() { this.abierto = true; this.mesh.visible = true; this.orbe.visible = false; this.fpsMesh.visible = !!this._fpsTxt; this.dibujar(); }
-  ocultar() { this.abierto = false; this.mesh.visible = false; this.orbe.visible = true; this.fpsMesh.visible = false; }
+  mostrar() { this.abierto = true; this.asa.visible = true; this.mesh.visible = true; this.orbe.visible = false; this.fpsMesh.visible = !!this._fpsTxt; this.dibujar(); }
+  ocultar() { if (this.agarradoPor) return; this.abierto = false; this.asa.visible = false; this.mesh.visible = false; this.orbe.visible = true; this.fpsMesh.visible = false; }
   alternar() { this.abierto ? this.ocultar() : this.mostrar(); }
 
   colocar(cam) {
@@ -175,6 +184,23 @@ export class Panel {
     this.grupo.lookAt(pos);
   }
 
+  // Lo engancha al control/mano conservando dónde está; al soltar se queda ahí, mirando hacia ti.
+  agarrar(c) {
+    if (this.agarradoPor) return;
+    this.agarradoPor = c; this.padre = this.grupo.parent;
+    c.attach(this.grupo); this.asa.material.opacity = 0.95; this.asa.material.color.set(0x8fd6ff);
+  }
+  soltar(cam) {
+    const c = this.agarradoPor; if (!c) return;
+    this.agarradoPor = null; this.recienSoltado = true;
+    (this.padre || c.parent).attach(this.grupo);
+    const pos = new THREE.Vector3(); (cam.isArrayCamera ? cam : cam).getWorldPosition(pos);
+    const yo = this.grupo.getWorldPosition(new THREE.Vector3());
+    pos.y = yo.y;   // queda derecho (no inclinado)
+    this.grupo.lookAt(pos);
+    this.asa.material.opacity = 0.55; this.asa.material.color.set(0xdde8f5);
+  }
+
   update(controladores, t) {
     this.orbe.scale.setScalar(1 + Math.sin(t * 3) * 0.08);
     const o = new THREE.Vector3(), d = new THREE.Vector3(), q = new THREE.Quaternion();
@@ -186,11 +212,11 @@ export class Panel {
         c.getWorldPosition(o); c.getWorldQuaternion(q);
         d.set(0, 0, -1).applyQuaternion(q);
         this.ray.set(o, d);
-        const obj = this.abierto ? this.mesh : this.orbe;
-        const hit = this.ray.intersectObject(obj, false)[0];
+        const objs = this.abierto ? [this.mesh, this.asa] : [this.orbe];
+        const hit = this.agarradoPor === c ? null : this.ray.intersectObjects(objs, false)[0];
         if (hit) {
           dist = hit.distance;
-          id = this.abierto ? this._probar(hit.uv) : 'orbe';
+          id = hit.object === this.asa ? 'asa' : this.abierto ? this._probar(hit.uv) : 'orbe';
         }
         punto.visible = !!hit;
         punto.position.set(0, 0, -dist);
@@ -198,6 +224,7 @@ export class Panel {
       rayo.scale.z = dist;
       if (this.hover.get(c) !== id) { this.hover.set(c, id); cambio = true; }
     }
+    if (!this.agarradoPor) { const sobreAsa = [...this.hover.values()].includes('asa'); this.asa.material.opacity = sobreAsa ? 0.9 : 0.55; this.asa.scale.y = sobreAsa ? 1.4 : 1; }
     if (cambio && this.abierto) this.dibujar();
   }
 
@@ -209,7 +236,7 @@ export class Panel {
 
   click(c) {
     const id = this.hover.get(c);
-    if (!id || id === '__panel') return;
+    if (!id || id === '__panel' || id === 'asa') return;
     if (id === 'orbe') { this.mostrar(); return; }
     this.app.accion(id);
   }

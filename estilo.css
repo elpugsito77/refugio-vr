@@ -1,0 +1,187 @@
+/* Refugio — panel de vidrio sobre el paisaje.
+   Un solo color cálido (el botón de entrar a la VR); todo lo demás es frío y tranquilo. */
+:root {
+  --vidrio: rgba(14, 26, 37, 0.62);
+  --vidrio-fuerte: rgba(14, 26, 37, 0.86);
+  --linea: rgba(233, 238, 242, 0.10);
+  --texto: #e9eef2;
+  --tenue: #9db0bf;
+  --mar: #8ed1c6;
+  --brasa-1: #f6c99a;
+  --brasa-2: #e98f6a;
+  --spotify: #1ed760;
+  --serif: "Fraunces", Georgia, serif;
+  --sans: "Figtree", system-ui, "Segoe UI", Roboto, sans-serif;
+  --suave: cubic-bezier(.2, .8, .2, 1);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #08121b; color: var(--texto); font-family: var(--sans); font-size: 15px; -webkit-font-smoothing: antialiased; }
+canvas { display: block; touch-action: none; cursor: grab; }
+canvas:active { cursor: grabbing; }
+:focus-visible { outline: 2px solid var(--mar); outline-offset: 2px; }
+
+/* ---------- panel ---------- */
+#menu {
+  position: fixed; top: 16px; left: 16px; bottom: 16px; width: min(400px, calc(100vw - 32px));
+  overflow-y: auto; overscroll-behavior: contain; padding: 22px 22px 18px;
+  border-radius: 26px; background: var(--vidrio);
+  backdrop-filter: blur(22px) saturate(140%); -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid var(--linea);
+  box-shadow: 0 1px 0 rgba(255,255,255,0.06) inset, 0 30px 60px -20px rgba(0, 0, 0, 0.55);
+  scrollbar-width: thin; scrollbar-color: rgba(233,238,242,0.18) transparent;
+  transition: transform .5s var(--suave), opacity .4s var(--suave);
+  animation: llegar .9s var(--suave) both;
+}
+#menu::-webkit-scrollbar { width: 6px; }
+#menu::-webkit-scrollbar-track { background: transparent; margin: 20px 0; }
+#menu::-webkit-scrollbar-thumb { background: rgba(233,238,242,0.16); border-radius: 6px; }
+#menu::-webkit-scrollbar-thumb:hover { background: rgba(233,238,242,0.3); }
+#menu.oculto { transform: translateX(calc(-100% - 24px)); opacity: 0; pointer-events: none; }
+@keyframes llegar { from { transform: translateX(-24px); opacity: 0; } }
+
+.marca { display: flex; gap: 14px; align-items: center; }
+.logo { width: 46px; height: 46px; flex: none; filter: drop-shadow(0 6px 14px rgba(242, 184, 128, 0.25)); }
+.marca h1 { font-family: var(--serif); font-weight: 400; font-style: italic; font-size: 32px; line-height: 1; margin: 0; letter-spacing: -0.5px; }
+.marca p { margin: 5px 0 0; color: var(--tenue); font-size: 13px; line-height: 1.4; }
+
+section { margin-top: 26px; }
+h2 { font-family: var(--serif); font-weight: 600; font-size: 17px; margin: 0 0 12px; letter-spacing: -0.1px; }
+.nota { font-size: 12.5px; color: var(--tenue); margin: 8px 0 0; line-height: 1.5; }
+.nota.aviso { color: #f2d29a; }
+.nota.aviso:empty { display: none; }
+.nota.error { color: #ffb4a0; }
+.nota.pie { margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--linea); }
+.aviso-sonido { margin: 16px 0 0; padding: 9px 12px; border-radius: 12px; font-size: 13px; color: var(--mar);
+  background: rgba(142, 209, 198, 0.08); border: 1px solid rgba(142, 209, 198, 0.18); }
+a { color: var(--mar); }
+
+/* ---------- botones ---------- */
+button { font: inherit; color: inherit; border: 0; cursor: pointer; border-radius: 14px; background: rgba(233, 238, 242, 0.07);
+  padding: 10px 14px; transition: background .2s, transform .15s var(--suave), box-shadow .2s, color .2s; }
+button:hover:not(:disabled) { background: rgba(233, 238, 242, 0.13); }
+button:active:not(:disabled) { transform: scale(0.97); }
+button:disabled { opacity: 0.35; cursor: not-allowed; }
+.principal, .secundario, .spotify { width: 100%; padding: 14px; font-weight: 600; font-size: 15.5px; border-radius: 16px; }
+.principal { color: #2a1406; background: linear-gradient(180deg, var(--brasa-1), var(--brasa-2));
+  box-shadow: 0 10px 24px -10px rgba(233, 143, 106, 0.8), 0 1px 0 rgba(255,255,255,0.45) inset; }
+.principal:hover:not(:disabled) { background: linear-gradient(180deg, #f9d6af, #ee9c79); box-shadow: 0 14px 30px -10px rgba(233, 143, 106, 0.9), 0 1px 0 rgba(255,255,255,0.5) inset; }
+.secundario { background: transparent; border: 1px solid rgba(233, 238, 242, 0.16); font-weight: 500; }
+.secundario:hover:not(:disabled) { background: rgba(233, 238, 242, 0.06); border-color: rgba(233, 238, 242, 0.28); }
+.entrar { display: grid; gap: 10px; }
+#btnCompleta { margin-top: 12px; padding: 11px; font-size: 14px; }
+.spotify { display: flex; align-items: center; justify-content: center; gap: 10px; background: var(--spotify); color: #04140a; }
+.spotify:hover:not(:disabled) { background: #3be477; }
+.spotify svg { width: 22px; height: 22px; }
+button.enlace { background: none; padding: 6px 0; margin-top: 10px; color: var(--tenue); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(157,176,191,0.4); }
+button.enlace:hover:not(:disabled) { background: none; color: var(--texto); }
+button.icono { width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border-radius: 50%; }
+button.icono svg { width: 18px; height: 18px; }
+
+/* ---------- escenarios: cada uno es una ventanita con los colores de su cielo ---------- */
+.escenas { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.escenas button { padding: 0; border-radius: 16px; overflow: hidden; background: rgba(233,238,242,0.05); text-align: left;
+  border: 1px solid var(--linea); display: flex; flex-direction: column; }
+.escenas .cielito { height: 54px; position: relative;
+  background: linear-gradient(180deg, var(--a) 0%, var(--b) 62%, var(--c) 62%, var(--c) 100%); }
+.escenas .cielito::after { content: ""; position: absolute; left: var(--sx, 70%); top: var(--sy, 40%); width: 9px; height: 9px; border-radius: 50%;
+  background: var(--s); box-shadow: 0 0 12px 4px var(--s); opacity: var(--so, 1); transform: translate(-50%, -50%); }
+.escenas .nombre { padding: 8px 10px 9px; font-size: 13px; font-weight: 600; }
+.escenas button.activo { border-color: var(--mar); box-shadow: 0 0 0 1px var(--mar), 0 10px 24px -12px rgba(142, 209, 198, 0.7); }
+.escenas button.activo .nombre { color: var(--mar); }
+
+/* ---------- campos ---------- */
+.campo { margin-top: 14px; }
+.etiqueta { display: block; font-size: 13px; color: var(--tenue); margin-bottom: 8px; }
+.segmento { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px; gap: 4px; border-radius: 14px;
+  background: rgba(0, 0, 0, 0.25); border: 1px solid var(--linea); }
+.segmento button { padding: 9px 6px; font-size: 13.5px; font-weight: 500; border-radius: 10px; background: transparent; color: var(--tenue); }
+.segmento button:hover:not(:disabled) { background: rgba(233,238,242,0.06); color: var(--texto); }
+.segmento button.activo { background: rgba(233, 238, 242, 0.14); color: var(--texto); box-shadow: 0 1px 0 rgba(255,255,255,0.08) inset, 0 4px 10px -4px rgba(0,0,0,0.5); }
+
+/* horas del día */
+.horas { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.horas button { padding: 6px 4px 7px; font-size: 11.5px; display: flex; flex-direction: column; align-items: center; gap: 6px; border-radius: 12px;
+  background: transparent; color: var(--tenue); border: 1px solid transparent; }
+.horas .gota { width: 30px; height: 30px; border-radius: 50%; background: linear-gradient(180deg, var(--a), var(--b));
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.12) inset; transition: transform .25s var(--suave); }
+.horas button:hover .gota { transform: scale(1.08); }
+.horas button.activo { color: var(--texto); border-color: var(--linea); background: rgba(233,238,242,0.07); }
+.horas button.activo .gota { box-shadow: 0 0 0 2px var(--mar); }
+
+/* deslizadores */
+.deslizador { display: block; margin-top: 14px; font-size: 13.5px; }
+.deslizador b { float: right; color: var(--mar); font-weight: 600; font-variant-numeric: tabular-nums; }
+input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 22px; margin: 6px 0 0; background: transparent; cursor: pointer; }
+input[type=range]::-webkit-slider-runnable-track { height: 6px; border-radius: 6px;
+  background: linear-gradient(90deg, var(--mar) 0 var(--p, 50%), rgba(233,238,242,0.14) var(--p, 50%) 100%); }
+input[type=range]::-moz-range-track { height: 6px; border-radius: 6px; background: rgba(233,238,242,0.14); }
+input[type=range]::-moz-range-progress { height: 6px; border-radius: 6px; background: var(--mar); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; margin-top: -7px; border-radius: 50%;
+  background: #f4f8fa; box-shadow: 0 2px 8px rgba(0,0,0,0.45); transition: transform .15s var(--suave); }
+input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: #f4f8fa; box-shadow: 0 2px 8px rgba(0,0,0,0.45); }
+input[type=range]:active::-webkit-slider-thumb { transform: scale(1.15); }
+
+/* interruptores tipo pastilla */
+.interruptores { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.pastilla { position: relative; cursor: pointer; }
+.pastilla[hidden] { display: none; }
+.pastilla input { position: absolute; opacity: 0; pointer-events: none; }
+.pastilla span { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px 8px 10px; border-radius: 999px; font-size: 13.5px;
+  border: 1px solid rgba(233,238,242,0.16); color: var(--tenue); transition: all .2s var(--suave); }
+.pastilla span::before { content: ""; width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid currentColor; transition: all .2s var(--suave); }
+.pastilla input:checked + span { color: #0c1f1c; background: var(--mar); border-color: var(--mar); }
+.pastilla input:checked + span::before { background: #0c1f1c; border-color: #0c1f1c; box-shadow: 0 0 0 3px var(--mar) inset; }
+.pastilla input:focus-visible + span { outline: 2px solid var(--mar); outline-offset: 2px; }
+
+/* ---------- botón de mostrar/ocultar menú ---------- */
+#btnMenu { position: fixed; right: 16px; bottom: 16px; display: flex; align-items: center; gap: 8px; padding: 10px 16px 10px 12px;
+  border-radius: 999px; background: var(--vidrio); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--linea); font-size: 14px; }
+#btnMenu svg { width: 18px; height: 18px; }
+
+/* ---------- pantalla de inicio ---------- */
+#inicio { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  background: radial-gradient(120% 90% at 50% 35%, rgba(24, 44, 64, 0.72), rgba(6, 11, 18, 0.96)); cursor: pointer; text-align: center;
+  transition: opacity .6s var(--suave); }
+#inicio .logo.grande { width: 96px; height: 96px; margin-bottom: 18px; animation: respirar 5s ease-in-out infinite; }
+#inicio h1 { font-family: var(--serif); font-style: italic; font-weight: 400; font-size: clamp(48px, 10vw, 96px); margin: 0; letter-spacing: -1.5px; }
+#inicio p { font-size: 17px; color: var(--tenue); margin-top: 16px; }
+@keyframes respirar { 50% { transform: translateY(-4px); filter: drop-shadow(0 14px 30px rgba(242, 184, 128, 0.35)); } }
+
+/* ---------- ventana de Spotify (se esconde moviéndola: si se quitara, la música se cortaría) ---------- */
+#musica { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px;
+  background: rgba(4, 9, 14, 0.55); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); transition: opacity .3s var(--suave); }
+#musica .ventana { width: min(560px, 100%); max-height: calc(100vh - 32px); overflow-y: auto; padding: 18px 22px 22px;
+  border-radius: 26px; background: var(--vidrio-fuerte); border: 1px solid var(--linea); box-shadow: 0 40px 90px -20px rgba(0,0,0,0.7);
+  scrollbar-width: thin; scrollbar-color: rgba(233,238,242,0.18) transparent; transition: transform .35s var(--suave); }
+#musica.cerrada { opacity: 0; pointer-events: none; transform: translateX(-200vw); transition: opacity .25s, transform 0s .25s; }
+#musica:not(.cerrada) .ventana { animation: abrir .35s var(--suave); }
+@keyframes abrir { from { transform: translateY(14px) scale(0.98); opacity: 0; } }
+.vcabeza { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.vcabeza b { font-family: var(--serif); font-weight: 600; font-size: 22px; }
+.reproductor { min-height: 152px; border-radius: 14px; overflow: hidden; background: rgba(233,238,242,0.04); }
+.reproductor iframe { display: block; border: 0; border-radius: 14px; }
+#musica h2 { margin-top: 22px; }
+.cuenta { display: flex; align-items: center; gap: 12px; margin-top: 14px; padding: 12px; border-radius: 16px; background: rgba(30, 215, 96, 0.08); border: 1px solid rgba(30, 215, 96, 0.2); }
+.cuenta img { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; }
+.cuenta .quien { flex: 1; font-size: 14px; }
+.cuenta .quien small { display: block; color: var(--tenue); font-size: 12px; }
+.cuenta .spotify { width: auto; padding: 10px 16px; font-size: 14px; }
+.buscar { display: flex; gap: 8px; margin-top: 6px; }
+.buscar input, .fila input { flex: 1; min-width: 0; padding: 11px 14px; border-radius: 14px; border: 1px solid rgba(233,238,242,0.14);
+  background: rgba(0,0,0,0.28); color: var(--texto); font: inherit; transition: border-color .2s; }
+.buscar input:focus, .fila input:focus { outline: none; border-color: var(--mar); }
+.fila { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.fila .spotify { width: auto; padding: 11px 16px; font-size: 14px; }
+.playlists { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 8px; }
+.playlists button { display: flex; gap: 10px; align-items: center; text-align: left; padding: 8px; border: 1px solid transparent; }
+.playlists button img, .playlists .portada { width: 40px; height: 40px; border-radius: 8px; flex: none; object-fit: cover;
+  background: linear-gradient(135deg, #2c4a6e, #8ed1c6); }
+.playlists button small { display: block; color: var(--tenue); font-size: 11.5px; margin-top: 2px; }
+.playlists button .texto { min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; }
+.playlists button .texto span { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.playlists button.activo { border-color: var(--spotify); background: rgba(30, 215, 96, 0.12); }
+.playlists button .quitar { margin-left: auto; opacity: .5; padding: 2px 4px; }
+#musError:empty { display: none; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+@media (max-width: 480px) { #menu { top: 8px; left: 8px; bottom: 8px; width: calc(100vw - 16px); padding: 18px 16px; } }

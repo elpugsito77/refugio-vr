@@ -1,0 +1,517 @@
+import * as THREE from 'three';
+import { ESCENAS, CIELO, G, particulas, relampagos } from './escenas.js';
+import { HORAS, cargarClima, guardarClima, resolverClima } from './clima.js';
+import { Ambiente } from './audio.js';
+import { Musica, PLAYLISTS } from './spotify.js';
+import { Panel } from './panel.js';
+
+const $ = s => document.querySelector(s);
+
+// ---------- motor 3D ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+renderer.toneMapping = THREE.ACESFilmicToneMapping;   // tono de cine: luces y sombras más realistas
+document.body.prepend(renderer.domElement);
+
+// Si los lentes se quedan sin memoria de video, el navegador "pierde" el 3D. En vez de quedarse
+// en negro o cerrarse, avisamos y recargamos la página sola para que puedas volver a entrar.
+renderer.domElement.addEventListener('webglcontextlost', ev => {
+  ev.preventDefault();
+  try { renderer.xr.getSession()?.end(); } catch { }
+  document.body.insertAdjacentHTML('beforeend',
+    '<div id="recuperando" style="position:fixed;inset:0;display:grid;place-items:center;background:#0b1220;color:#fff;font:600 22px system-ui;z-index:99">Recuperando Refugio…</div>');
+  setTimeout(() => location.reload(), 1500);
+});
+
+// Guarda la app en los lentes para que abra aunque el internet falle o el servidor tarde.
+if ('serviceWorker' in navigator && window.isSecureContext) {   // también hace que se pueda instalar como app
+  navigator.serviceWorker.register('sw.js').catch(() => { });
+}
+
+const scene = new THREE.Scene();
+// "dolly": lo que se mueve contigo (tú, tus controles, el panel y la barca)
+const dolly = new THREE.Group();
+scene.add(dolly);
+const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 1200);
+camera.position.set(0, 1.6, 0);
+dolly.add(camera);
+let balanceo = localStorage.getItem('refugio_balanceo') || 'suave';
+const MODOS_BALANCEO = { suave: 'Suave', real: 'Real', quieto: 'Quieto' };
+const CALIDADES = {
+  alta: { nombre: 'Alta', escala: 1.0, fov: 0.5, detalle: 1 },
+  equilibrada: { nombre: 'Equilibrada', escala: 0.85, fov: 0.8, detalle: 1 },
+  rendimiento: { nombre: 'Máximo FPS', escala: 0.7, fov: 1.0, detalle: 0 },
+};
+let calidad = localStorage.getItem('refugio_calidad') || 'equilibrada';
+if (!CALIDADES[calidad]) calidad = 'equilibrada';
+let fpsObjetivo = 0, tasasDisponibles = [], fpsActual = 0, cuadros = 0, tMedicion = 0, malos = 0, buenos = 0;
+
+const hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1.5);
+const sol = new THREE.DirectionalLight(0xffffff, 2);
+scene.add(hemi, sol, sol.target);
+
+const cielo = CIELO;
+scene.add(cielo.mesh);
+
+// lluvia y rayos del clima: los mismos para todos los escenarios
+const LLUVIA_N = 4200;
+const lluvia = particulas({ n: LLUVIA_N, caja: [24, 14, 24], vel: [2.2, -10.5, 0.7], color: 0xaab4c8, opacidad: 0.32, lineas: true, largo: 0.45, seed: 8 });
+lluvia.visible = false;
+scene.add(lluvia);
+const rayos = relampagos(8, 24);
+let clima = null, climaFinal = null;
+
+const audio = new Ambiente();
+const musica = new Musica();
+
+const construidas = {};
+let actual = null, modoAR = false, hemiBase = 1, nieblaActual = null;
+
+const app = {
+  escenas: ESCENAS,
+  get escenaId() { return actual?.def.id; },
+  get volAmb() { return audio.volumen; },
+  get balanceo() { return MODOS_BALANCEO[balanceo]; },
+  get calidad() { return CALIDADES[calidad].nombre; },
+  get fps() { return fpsActual; },
+  get fpsObjetivo() { return fpsObjetivo; },
+  musica,
+  accion,
+  get clima() { return clima; },
+  get precipitacion() { return actual?.def.precipitacion || 'Lluvia'; },
+  HORAS,
+};
+const panel = new Panel(app);
+panel.grupo.visible = false;
+dolly.add(panel.grupo);
+
+// ---------- escenarios ----------
+function ponerEscena(id) {
+  const def = ESCENAS.find(e => e.id === id) || ESCENAS[0];
+  if (actual && actual.def.id !== def.id) {
+    // Se borra el escenario anterior de la memoria de los lentes (antes se quedaban todos guardados
+    // y, al cambiar varias veces, el navegador de los Quest se quedaba sin memoria y cerraba la página).
+    const o = actual.obj;
+    scene.remove(o.mundo, o.efectos);
+    if (o.barca) dolly.remove(o.barca);
+    for (const parte of [o.mundo, o.efectos, o.barca]) if (parte) liberar(parte);
+    delete construidas[actual.def.id];
+  }
+  if (!construidas[def.id]) {
+    const obj = def.construir();
+    scene.add(obj.mundo, obj.efectos);
+    construidas[def.id] = { def, obj };
+  }
+  actual = construidas[def.id];
+  dolly.position.set(0, 0, 0); dolly.quaternion.identity();
+  if (actual.obj.barca) dolly.add(actual.obj.barca);
+  camera.position.y = actual.obj.barca ? 1.25 : 1.6;   // en la barca, vista sentado
+  $('#filaBalanceo').hidden = !actual.obj.barca;
+  clima = cargarClima(def);
+  aplicarClima();
+  audio.escena(def.id);
+  localStorage.setItem('refugio_escena', def.id);
+  pintarEscenasMenu();
+  panel.dibujar();
+}
+
+// Aplica el clima elegido al escenario actual (cielo, luces, niebla, lluvia, olas) y repinta el cielo.
+function aplicarClima() {
+  const def = actual.def, obj = actual.obj, r = resolverClima(def, clima);
+  climaFinal = r;
+  renderer.toneMappingExposure = r.exposicion;
+  const k = r.cielo, u = cielo.uniforms;
+  u.uTop.value.copy(k.arriba); u.uHorizon.value.copy(k.horizonte); u.uBottom.value.copy(k.abajo);
+  u.uSunDir.value.set(...k.sol).normalize(); u.uSunColor.value.copy(k.colorSol); u.uSunInt.value = k.intSol;
+  u.uClouds.value = k.nubes; u.uCloudColor.value.copy(k.colorNubes); u.uStars.value = k.estrellas; u.uAurora.value = k.aurora;
+  u.uCloudSpeed.value = k.velNubes; u.uCloudLow.value = k.nubesBajas;
+  u.uFlash.value = 0;
+  u.uFogCol.value.copy(r.niebla[0]);
+  cielo.hornear(renderer);   // pinta el cielo de alta calidad (solo al cambiar escenario o clima)
+  sol.position.copy(u.uSunDir.value).multiplyScalar(100);
+  hemi.color.set(r.luz.cielo); hemi.groundColor.set(r.luz.suelo);
+  hemiBase = r.luz.hemi; hemi.intensity = hemiBase;
+  sol.color.set(r.luz.sol); sol.intensity = r.luz.solInt;
+  nieblaActual = new THREE.Fog(r.niebla[0], r.niebla[1], r.niebla[2]);
+  if (obj.agua) {
+    const au = obj.agua.uniforms;
+    au.uFogColor.value.copy(r.niebla[0]);
+    au.uFogNear.value = Math.max(15, r.niebla[1] * 2); au.uFogFar.value = r.niebla[2] * 1.2;
+    if (obj.olasClima) { au.uAmp.value = 0.72 * (0.3 + 0.7 * r.k); au.uFoam.value = 0.55 + 0.4 * r.k; }
+  }
+  // lluvia (o nevada en el escenario de nieve)
+  const cant = Math.max(0, Math.min(1, clima.lluvia));
+  if (obj.precip) {
+    obj.precip.visible = cant > 0.02;
+    obj.precip.geometry.setDrawRange(0, Math.ceil(obj.precip.geometry.attributes.position.count * cant));
+    lluvia.visible = false;
+    audio.setLluvia(0);
+  } else {
+    lluvia.visible = cant > 0.02;
+    lluvia.geometry.setDrawRange(0, Math.ceil(LLUVIA_N * cant) * 2);
+    audio.setLluvia(cant);
+  }
+  if (!r.truenos) { u.uFlash.value = 0; hemi.intensity = hemiBase; }
+  aplicarModo();
+  pintarClimaMenu();
+  panel.dibujar();
+}
+
+function cambiarClima(cambios) {
+  Object.assign(clima, cambios);
+  guardarClima(actual.def, clima);
+  aplicarClima();
+}
+
+function liberar(raiz) {
+  raiz.traverse(o => {
+    o.geometry?.dispose();
+    const m = o.material;
+    if (m) for (const x of Array.isArray(m) ? m : [m]) { x.map?.dispose(); x.dispose(); }
+    o.dispose?.();
+  });
+}
+
+function aplicarModo() {
+  if (!actual) return;
+  actual.obj.mundo.visible = !modoAR;       // en realidad mixta se ve tu cuarto + el cielo arriba
+  actual.obj.efectos.visible = true;
+  if (actual.obj.barca) actual.obj.barca.visible = !modoAR;
+  cielo.uniforms.uAR.value = modoAR ? 1 : 0;
+  cielo.uniforms.uFogMix.value = modoAR ? 0 : 1;
+  scene.fog = modoAR ? null : nieblaActual;
+  renderer.setClearColor(0x000000, modoAR ? 0 : 1);
+}
+
+// ---------- acciones (panel VR y menú) ----------
+function accion(id) {
+  if (id.startsWith('escena:')) return ponerEscena(id.slice(7));
+  switch (id) {
+    case 'amb-': audio.setVolumen(audio.volumen - 0.1); break;
+    case 'amb+': audio.setVolumen(audio.volumen + 0.1); break;
+    case 'play': musica.alternar(); break;
+    case 'hora': { const o = Object.keys(HORAS); cambiarClima({ hora: o[(o.indexOf(clima.hora) + 1) % o.length] }); break; }
+    case 'nubes': cambiarClima({ nubes: siguientePaso(clima.nubes) }); break;
+    case 'lluvia': cambiarClima({ lluvia: siguientePaso(clima.lluvia) }); break;
+    case 'truenos': cambiarClima({ truenos: !clima.truenos }); break;
+    case 'estrellas': cambiarClima({ estrellas: !clima.estrellas }); break;
+    case 'sig': musica.mover(1); break;
+    case 'ant': musica.mover(-1); break;
+    case 'balanceo': {
+      const orden = Object.keys(MODOS_BALANCEO);
+      ponerBalanceo(orden[(orden.indexOf(balanceo) + 1) % orden.length]);
+      break;
+    }
+    case 'calidad': {
+      const orden = Object.keys(CALIDADES);
+      ponerCalidad(orden[(orden.indexOf(calidad) + 1) % orden.length]);
+      break;
+    }
+    case 'ocultar': panel.ocultar(); break;
+    case 'recentrar': panel.pendienteColocar = true; break;
+    case 'salir': renderer.xr.getSession()?.end(); break;
+  }
+  $('#volAmb').value = audio.volumen; rellenar($('#volAmb'));
+  panel.dibujar();
+}
+
+const siguientePaso = v => { const pasos = [0, 0.25, 0.5, 0.75, 1]; const i = pasos.findIndex(p => p > v + 0.01); return i < 0 ? 0 : pasos[i]; };
+
+function ponerBalanceo(m) {
+  balanceo = m;
+  localStorage.setItem('refugio_balanceo', m);
+  marcarSegmento('#segBalanceo', m);
+  panel.dibujar();
+}
+
+// ---------- controles VR (mandos o manos) ----------
+const controladores = [0, 1].map(i => {
+  const c = renderer.xr.getController(i);
+  const linea = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -1)]),
+    new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.6, fog: false }));
+  linea.name = 'rayo'; linea.scale.z = 2;
+  const punto = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
+  punto.name = 'punto'; punto.visible = false;
+  c.add(linea, punto);
+  c.addEventListener('select', () => panel.click(c));
+  c.addEventListener('squeeze', () => panel.alternar());
+  dolly.add(c);
+  return c;
+});
+
+// ---------- FPS y calidad ----------
+function ponerCalidad(c) {
+  calidad = c;
+  localStorage.setItem('refugio_calidad', c);
+  G.uCal.value = CALIDADES[c].detalle;
+  marcarSegmento('#segCalidad', c);
+  try { renderer.xr.setFoveation(CALIDADES[c].fov); } catch { }
+  panel.dibujar();
+}
+
+// Pide a los lentes 90 Hz (fluido y alcanzable). Antes pedía 120 y, como no le alcanzaba, cada
+// ~20 segundos subía y bajaba de tasa: cada cambio se sentía como un tirón.
+async function ajustarFPS(sesion) {
+  tasasDisponibles = [...(sesion.supportedFrameRates || [])].sort((a, b) => b - a);
+  if (!tasasDisponibles.length || !sesion.updateTargetFrameRate) return;
+  await cambiarTasa(tasasDisponibles.find(r => r <= 90) ?? tasasDisponibles[tasasDisponibles.length - 1]);
+}
+async function cambiarTasa(r) {
+  const s = renderer.xr.getSession();
+  if (!s?.updateTargetFrameRate) return;
+  try { await s.updateTargetFrameRate(r); fpsObjetivo = r; malos = buenos = 0; panel.ponerFPS(fpsActual, fpsObjetivo); } catch { }
+}
+// Si los lentes no alcanzan la tasa pedida, primero baja la calidad gráfica y, si aun así no
+// alcanza, baja la tasa un escalón. Nunca vuelve a subir sola (subir y bajar es lo que da tirones).
+function medirFPS(ahora) {
+  cuadros++;
+  if (!tMedicion) tMedicion = ahora;
+  const pasado = ahora - tMedicion;
+  if (pasado < 1000) return;
+  fpsActual = Math.round(cuadros * 1000 / pasado);
+  cuadros = 0; tMedicion = ahora;
+  if (renderer.xr.isPresenting && fpsObjetivo) {
+    if (fpsActual < fpsObjetivo * 0.88) {
+      if (++malos >= 4) {
+        malos = 0;
+        const orden = Object.keys(CALIDADES), i = orden.indexOf(calidad);
+        if (i < orden.length - 1) ponerCalidad(orden[i + 1]);
+        else { const menor = tasasDisponibles.find(r => r < fpsObjetivo); if (menor) cambiarTasa(menor); }
+      }
+    } else malos = 0;
+  }
+  panel.ponerFPS(renderer.xr.isPresenting ? fpsActual : 0, fpsObjetivo);
+}
+
+async function entrar(modo) {
+  try {
+    const pSesion = navigator.xr.requestSession(modo, { optionalFeatures: ['local-floor', 'hand-tracking'] });
+    audio.iniciar();
+    const sesion = await pSesion;
+    modoAR = modo === 'immersive-ar';
+    aplicarModo();
+    const cal = CALIDADES[calidad];
+    renderer.xr.setFramebufferScaleFactor(cal.escala);   // resolución interna (menos = más FPS)
+    await renderer.xr.setSession(sesion);
+    try { renderer.xr.setFoveation(cal.fov); } catch { }   // menos detalle en las orillas de la vista
+    ajustarFPS(sesion);
+    panel.grupo.visible = true;
+    panel.mostrar();
+    panel.pendienteColocar = true;
+    $('#menu').classList.add('oculto');
+    sesion.addEventListener('end', () => {
+      modoAR = false; aplicarModo();
+      fpsObjetivo = 0; tasasDisponibles = [];
+      panel.grupo.visible = false;
+      $('#menu').classList.remove('oculto');
+    });
+  } catch (e) {
+    aviso('No se pudo entrar: ' + e.message);
+  }
+}
+
+// ---------- vista previa en pantalla (arrastrar para mirar) ----------
+let yaw = 0, pitch = 0, arrastrando = false, px = 0, py = 0;
+renderer.domElement.addEventListener('pointerdown', e => { arrastrando = true; px = e.clientX; py = e.clientY; });
+addEventListener('pointerup', () => { arrastrando = false; });
+addEventListener('pointermove', e => {
+  if (!arrastrando) return;
+  yaw += (e.clientX - px) * 0.004; pitch += (e.clientY - py) * 0.004;
+  pitch = Math.max(-1.3, Math.min(1.3, pitch));
+  px = e.clientX; py = e.clientY;
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- bucle principal ----------
+const reloj = new THREE.Clock();
+const camPos = new THREE.Vector3();
+renderer.setAnimationLoop(ahora => {
+  medirFPS(ahora);
+  const dt = Math.min(reloj.getDelta(), 0.1), t = reloj.elapsedTime;
+  const vr = renderer.xr.isPresenting;
+  if (!vr) camera.rotation.set(-pitch, -yaw, 0, 'YXZ');
+  const cam = vr ? renderer.xr.getCamera() : camera;
+  if (!vr) camera.updateMatrixWorld();
+  cam.getWorldPosition(camPos);
+
+  G.uTime.value = t;
+  G.uCam.value.copy(camPos);
+  G.uScaleH.value = vr ? (renderer.xr.getCamera().cameras[0]?.viewport?.w || 1600) : renderer.domElement.height;
+  cielo.mesh.position.copy(camPos);
+  cielo.uniforms.uRot.value = t * cielo.uniforms.uCloudSpeed.value * 0.4;   // las nubes avanzan despacio
+
+  if (actual) {
+    const ctx = { camPos, cielo, hemi, hemiBase, audio, dolly, balanceo };
+    actual.obj.update(t, dt, ctx);
+    if (clima?.truenos) rayos(t, dt, ctx);
+  }
+  audio.actualizarOyente(cam.matrixWorld);
+
+  if (vr) {
+    if (panel.pendienteColocar && camPos.y > 0.2) { panel.colocar(cam); panel.mostrar(); panel.pendienteColocar = false; }
+    panel.update(controladores, t);
+  }
+  renderer.render(scene, camera);
+});
+
+// ---------- menú de la página ----------
+function aviso(msg) { $('#xrAviso').textContent = msg; }
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ---------- clima en el menú ----------
+const COLORES_HORA = { amanecer: ['#3a5f9e', '#f2b38a'], dia: ['#2f6fc4', '#c3dbef'], atardecer: ['#24518f', '#e9b88c'], noche: ['#040815', '#22345a'] };
+const pct = v => Math.round(v * 100) + '%';
+function pintarClimaMenu() {
+  if (!clima) return;
+  const cont = $('#climaHoras');
+  if (!cont.children.length) {
+    for (const [id, nombre] of Object.entries(HORAS)) {
+      const b = document.createElement('button');
+      b.dataset.hora = id;
+      b.innerHTML = `<span class="gota"></span>${nombre}`;
+      b.onclick = () => cambiarClima({ hora: id });
+      cont.appendChild(b);
+    }
+  }
+  const hx = n => '#' + n.toString(16).padStart(6, '0');
+  for (const b of cont.children) {
+    b.classList.toggle('activo', b.dataset.hora === clima.hora);
+    const c = COLORES_HORA[b.dataset.hora] || [hx(actual.def.cielo.arriba), hx(actual.def.cielo.horizonte)];
+    b.style.setProperty('--a', c[0]); b.style.setProperty('--b', c[1]);
+  }
+  $('#climaNubes').value = clima.nubes; $('#valNubes').textContent = pct(clima.nubes);
+  $('#climaLluvia').value = clima.lluvia; $('#valLluvia').textContent = pct(clima.lluvia);
+  $('#nomLluvia').textContent = actual.def.precipitacion || 'Lluvia';
+  $('#climaTruenos').checked = clima.truenos;
+  $('#climaEstrellas').checked = clima.estrellas;
+  $('#climaAurora').checked = clima.aurora;
+  $('#filaAurora').hidden = !(clima.hora === 'noche' || (clima.hora === 'original' && actual.def.cielo.estrellas > 0));
+  rellenarTodos();
+}
+// mientras arrastras solo cambia el número; al soltar se aplica (repintar el cielo cuesta un instante)
+$('#climaNubes').addEventListener('input', ev => { $('#valNubes').textContent = pct(+ev.target.value); });
+$('#climaLluvia').addEventListener('input', ev => { $('#valLluvia').textContent = pct(+ev.target.value); });
+$('#climaNubes').addEventListener('change', ev => cambiarClima({ nubes: +ev.target.value }));
+$('#climaLluvia').addEventListener('change', ev => cambiarClima({ lluvia: +ev.target.value }));
+$('#climaTruenos').addEventListener('change', ev => cambiarClima({ truenos: ev.target.checked }));
+$('#climaEstrellas').addEventListener('change', ev => cambiarClima({ estrellas: ev.target.checked }));
+$('#climaAurora').addEventListener('change', ev => cambiarClima({ aurora: ev.target.checked }));
+$('#climaReset').onclick = () => { localStorage.setItem('refugio_clima', JSON.stringify({ ...JSON.parse(localStorage.getItem('refugio_clima') || '{}'), [actual.def.id]: undefined })); clima = cargarClima(actual.def); aplicarClima(); };
+
+// la parte llena de cada deslizador
+function rellenar(r) { r.style.setProperty('--p', ((r.value - r.min) / (r.max - r.min) * 100) + '%'); }
+document.addEventListener('input', ev => { if (ev.target.type === 'range') rellenar(ev.target); });
+const rellenarTodos = () => document.querySelectorAll('input[type=range]').forEach(rellenar);
+function marcarSegmento(sel, valor) { for (const b of $(sel).children) b.classList.toggle('activo', b.dataset.valor === valor); }
+
+function pintarEscenasMenu() {
+  const cont = $('#escenas');
+  if (!cont.children.length) {
+    for (const e of ESCENAS) {
+      const b = document.createElement('button');
+      b.dataset.id = e.id;
+      const k = e.cielo, hx = n => '#' + n.toString(16).padStart(6, '0');
+      b.style.cssText = `--a:${hx(k.arriba)};--b:${hx(k.horizonte)};--c:${hx(e.luz.suelo)};--s:${hx(k.colorSol)};--sx:${50 + k.sol[0] * 40}%;--sy:${62 - k.sol[1] * 70}%;--so:${Math.min(1, k.intSol)}`;
+      b.innerHTML = `<span class="cielito"></span><span class="nombre">${e.nombre}</span>`;
+      b.onclick = () => { audio.iniciar(); ponerEscena(e.id); };
+      cont.appendChild(b);
+    }
+  }
+  for (const b of cont.children) b.classList.toggle('activo', b.dataset.id === app.escenaId);
+}
+
+// ---------- ventana de música (Spotify) ----------
+function botonPlaylist(p, borrable) {
+  const activo = p.uri === musica.estado.uri ? ' activo' : '';
+  return `<button class="${activo}" data-uri="${esc(p.uri)}" data-nombre="${esc(p.nombre)}"><span class="portada" style="${p.color ? `background:${p.color}` : ''}"></span>
+    <span class="texto"><span>${esc(p.nombre)}</span><small>${esc(p.desc)}</small></span>${borrable ? `<span class="quitar" data-quitar="${esc(p.uri)}" title="Quitar">✕</span>` : ''}</button>`;
+}
+function pintarMusica() {
+  const e = musica.estado;
+  $('#musLista').innerHTML = PLAYLISTS.map(p => botonPlaylist(p, false)).join('');
+  $('#musMias').innerHTML = musica.mias.map(p => botonPlaylist(p, true)).join('');
+  $('#musError').textContent = e.error;
+  $('#musAhora').textContent = (e.reproduciendo ? '▶ Sonando: ' : 'Elegida: ') + e.nombre;
+}
+function abrirMusica() {
+  musica.montar($('#musReproductor'));
+  $('#musica').classList.remove('cerrada');
+}
+$('#btnMusica').onclick = abrirMusica;
+$('#musCerrar').onclick = () => $('#musica').classList.add('cerrada');
+$('#musica').addEventListener('click', ev => {
+  if (ev.target.id === 'musica') { $('#musica').classList.add('cerrada'); return; }
+  const q = ev.target.closest('[data-quitar]');
+  if (q) { ev.stopPropagation(); musica.quitar(q.dataset.quitar); return; }
+  const b = ev.target.closest('[data-uri]');
+  if (b) musica.elegir(b.dataset.uri, b.dataset.nombre);
+});
+const ponerLink = async () => { if (await musica.agregar($('#musLink').value)) $('#musLink').value = ''; };
+$('#musPoner').onclick = ponerLink;
+$('#musSesion').onclick = () => musica.iniciarSesion();
+$('#musAbrirSpotify').onclick = () => window.open('https://open.spotify.com/collection/playlists', '_blank');
+$('#musLink').addEventListener('keydown', ev => { if (ev.key === 'Enter') ponerLink(); });
+
+musica.alCambiar(() => { pintarMusica(); panel.dibujar(); });
+
+$('#volAmb').value = audio.volumen; rellenar($('#volAmb'));
+$('#volAmb').addEventListener('input', ev => { audio.iniciar(); audio.setVolumen(parseFloat(ev.target.value)); });
+// ---------- pantalla de inicio: un toque y entra en pantalla completa / VR ----------
+let xrVR = false;
+async function pantallaCompleta() {
+  const el = document.documentElement;
+  if (document.fullscreenElement) return;
+  try { await (el.requestFullscreen?.({ navigationUI: 'hide' }) ?? el.webkitRequestFullscreen?.()); } catch { }
+}
+$('#inicio').addEventListener('click', () => {
+  $('#inicio').style.opacity = '0'; setTimeout(() => $('#inicio')?.remove(), 600);
+  audio.iniciar().then(() => $('#sonidoAviso')?.remove()).catch(() => { });
+  if (xrVR) entrar('immersive-vr');   // en los Quest: directo a la realidad virtual
+  else pantallaCompleta();            // en compu/celular: pantalla completa
+});
+$('#btnCompleta').onclick = () => pantallaCompleta();
+$('#segCalidad').addEventListener('click', ev => { const b = ev.target.closest('[data-valor]'); if (b) ponerCalidad(b.dataset.valor); });
+ponerCalidad(calidad);
+
+marcarSegmento('#segBalanceo', balanceo);
+$('#segBalanceo').addEventListener('click', ev => { const b = ev.target.closest('[data-valor]'); if (b) ponerBalanceo(b.dataset.valor); });
+$('#btnVR').onclick = () => entrar('immersive-vr');
+$('#btnAR').onclick = () => entrar('immersive-ar');
+$('#btnMenu').onclick = () => {
+  const m = $('#menu'); m.classList.toggle('oculto');
+  const t = m.classList.contains('oculto') ? 'Mostrar menú' : 'Ocultar menú';
+  $('#btnMenu span').textContent = t; $('#btnMenu').setAttribute('aria-label', t);
+};
+document.addEventListener('pointerdown', () => {
+  audio.iniciar().then(() => $('#sonidoAviso')?.remove()).catch(() => { });
+});
+
+async function revisarXR() {
+  if (!window.isSecureContext) { aviso('La realidad virtual solo funciona si la página se abre con https://'); }
+  if (!navigator.xr) {
+    $('#btnVR').disabled = $('#btnAR').disabled = true;
+    aviso('Este navegador no tiene realidad virtual. Abre esta página en el navegador de tus Meta Quest. Aquí solo ves una vista previa.');
+    return;
+  }
+  const [vrOk, arOk] = await Promise.all([
+    navigator.xr.isSessionSupported('immersive-vr').catch(() => false),
+    navigator.xr.isSessionSupported('immersive-ar').catch(() => false),
+  ]);
+  $('#btnVR').disabled = !vrOk;
+  $('#btnAR').disabled = !arOk;
+  xrVR = vrOk;
+  if (vrOk) $('#inicioTexto').textContent = 'Toca para entrar a la realidad virtual';
+  if (!vrOk && !arOk) aviso('No se detectaron lentes de realidad virtual. Abre esta página desde el navegador de tus Meta Quest.');
+}
+
+ponerEscena(localStorage.getItem('refugio_escena') || 'mar');
+pintarMusica();
+musica.montar($('#musReproductor'));   // el reproductor queda listo desde el inicio
+revisarXR();

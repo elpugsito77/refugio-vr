@@ -1,0 +1,21 @@
+SONIDOS GRABADOS (OPCIONAL, PARA QUE SUENE HIPERREALISTA)
+
+La app ya trae sonidos generados por computadora para cada escenario.
+Si quieres sonido grabado de verdad, pon aquí un archivo .mp3 con estos nombres exactos:
+
+  mar.mp3       -> olas del mar / playa
+  altamar.mp3   -> tormenta en el mar, lluvia y oleaje fuerte
+  bosque.mp3    -> bosque con pájaros, arroyo
+  tormenta.mp3  -> lluvia fuerte (los truenos los pone la app con los relámpagos)
+  noche.mp3     -> noche con grillos, lago
+  nieve.mp3     -> viento de montaña / ventisca
+
+La app los detecta sola y los reproduce en bucle en lugar de los generados.
+
+Dónde conseguirlos gratis y con permiso de uso:
+  - https://freesound.org   (filtra por licencia "Creative Commons 0")
+  - https://pixabay.com/sound-effects/
+
+Consejos:
+  - Busca grabaciones "binaural" o "ambience" de 2 a 10 minutos: suenan mucho más reales.
+  - Que el archivo pese menos de 15 MB para que cargue rápido en los lentes.

@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Refugio — escenarios relajantes en VR</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;1,9..144,400&family=Figtree:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="estilo.css">
+  <!-- app instalable: en el navegador de los Quest aparece la opción de instalarla como una app más -->
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#0b1220">
+  <link rel="icon" type="image/png" sizes="192x192" href="iconos/icono-192.png">
+  <link rel="apple-touch-icon" href="iconos/icono-192.png">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="menu">
+    <header class="marca">
+      <svg class="logo" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c4a6e"/><stop offset="1" stop-color="#f2b880"/></linearGradient></defs><path d="M6 44V22a18 18 0 0 1 36 0v22z" fill="url(#lg)"/><circle cx="24" cy="24" r="6.5" fill="#fff4e2"/><path d="M6 33c4-2.4 8-2.4 12 0s8 2.4 12 0 8-2.4 12 0V44H6z" fill="#173247"/><path d="M11 38.5c3-1.6 6-1.6 9 0s6 1.6 9 0 6-1.6 9 0" stroke="#8ed1c6" stroke-width="1.6" fill="none" stroke-linecap="round" opacity=".8"/></svg>
+      <div>
+        <h1>Refugio</h1>
+        <p>Paisajes tranquilos con sonido envolvente para tus Meta Quest</p>
+      </div>
+    </header>
+
+    <p id="sonidoAviso" class="aviso-sonido">Toca cualquier parte para activar el sonido</p>
+
+    <section>
+      <h2>¿A dónde quieres ir?</h2>
+      <div id="escenas" class="escenas"></div>
+      <div id="filaBalanceo" class="campo" hidden>
+        <span class="etiqueta">Movimiento de la barca</span>
+        <div class="segmento" id="segBalanceo">
+          <button data-valor="quieto">Quieto</button>
+          <button data-valor="suave">Suave</button>
+          <button data-valor="real">Real</button>
+        </div>
+        <p class="nota">«Real» se mueve con las olas grandes y puede marear.</p>
+      </div>
+    </section>
+
+    <section id="clima">
+      <h2>Clima</h2>
+      <div id="climaHoras" class="horas"></div>
+      <label class="deslizador"><span>Nubes</span> <b id="valNubes"></b>
+        <input type="range" id="climaNubes" min="0" max="1" step="0.05"></label>
+      <label class="deslizador"><span id="nomLluvia">Lluvia</span> <b id="valLluvia"></b>
+        <input type="range" id="climaLluvia" min="0" max="1" step="0.05"></label>
+      <div class="interruptores">
+        <label class="pastilla"><input type="checkbox" id="climaTruenos"><span>Truenos</span></label>
+        <label class="pastilla"><input type="checkbox" id="climaEstrellas"><span>Estrellas</span></label>
+        <label class="pastilla" id="filaAurora"><input type="checkbox" id="climaAurora"><span>Aurora</span></label>
+      </div>
+      <button id="climaReset" class="enlace">Volver al clima original</button>
+    </section>
+
+    <section class="entrar">
+      <button id="btnVR" class="principal">Entrar en VR</button>
+      <button id="btnAR" class="secundario">Realidad mixta</button>
+      <p class="nota">En VR estás dentro del paisaje. En realidad mixta ves tu cuarto y el cielo del escenario reemplaza tu techo.</p>
+      <p id="xrAviso" class="nota aviso"></p>
+    </section>
+
+    <section>
+      <h2>Música</h2>
+      <button id="btnMusica" class="spotify">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#04140a"/><path d="M6.5 9.3c3.8-1.1 8-.8 11.2 1M7.2 12.4c3.1-.9 6.6-.6 9.2.9M7.9 15.3c2.5-.7 5-.5 7.1.7" stroke="#1ed760" stroke-width="1.7" fill="none" stroke-linecap="round"/></svg>
+        Abrir Spotify
+      </button>
+      <p class="nota" id="musAhora"></p>
+    </section>
+
+    <section>
+      <h2>Sonido del paisaje</h2>
+      <label class="deslizador"><span>Volumen</span>
+        <input type="range" id="volAmb" min="0" max="1" step="0.05" aria-label="Volumen del sonido del paisaje"></label>
+    </section>
+
+    <section>
+      <h2>Calidad gráfica</h2>
+      <div class="segmento" id="segCalidad">
+        <button data-valor="alta">Alta</button>
+        <button data-valor="equilibrada">Equilibrada</button>
+        <button data-valor="rendimiento">Más fluida</button>
+      </div>
+      <p class="nota">Si los lentes no alcanzan 90 FPS, la calidad baja sola para que no haya tirones.</p>
+      <button id="btnCompleta" class="secundario">Pantalla completa</button>
+    </section>
+
+    <p class="nota pie">En VR: apunta y aprieta el gatillo (o pellizca con la mano) para usar el panel. El botón lateral lo muestra u oculta.</p>
+    <p class="nota">Refugio es gratis y abierto. <a href="https://github.com/elpugsito77/refugio-vr" target="_blank" rel="noopener">Ver el proyecto e instrucciones</a></p>
+  </div>
+  <button id="btnMenu" aria-label="Ocultar menú"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Ocultar menú</span></button>
+
+  <!-- ventana emergente de Spotify -->
+  <div id="musica" class="cerrada" role="dialog" aria-label="Música de Spotify">
+    <div class="ventana">
+      <div class="vcabeza">
+        <b>Música</b>
+        <button id="musCerrar" class="icono" aria-label="Cerrar"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+      </div>
+      <div id="musReproductor" class="reproductor"></div>
+      <div class="cuenta">
+        <div class="quien">Tu cuenta de Spotify<small>Si ya iniciaste sesión en este navegador, las canciones suenan completas. Si solo suenan 30 segundos, inicia sesión una vez.</small></div>
+        <button id="musSesion" class="spotify">Iniciar sesión</button>
+      </div>
+      <h2>Para pensar y relajarte</h2>
+      <div id="musLista" class="playlists"></div>
+      <h2>Tu música</h2>
+      <p class="nota">Abre tu playlist o canción en Spotify, toca <b>Compartir → Copiar enlace</b> y pégalo aquí. Se queda guardada para la próxima.</p>
+      <div class="fila">
+        <input id="musLink" placeholder="Link de tu canción o playlist" autocomplete="off">
+        <button id="musPoner" class="spotify">Agregar</button>
+      </div>
+      <button id="musAbrirSpotify" class="enlace">Abrir Spotify para buscar mi música</button>
+      <p class="nota error" id="musError"></p>
+      <div id="musMias" class="playlists"></div>
+      <p class="nota">La música sigue sonando aunque cierres esta ventana o entres a la VR. Dentro de la VR la pausas o cambias de playlist desde el panel.</p>
+    </div>
+  </div>
+  <div id="inicio">
+    <svg class="logo grande" viewBox="0 0 48 48" aria-hidden="true"><defs><linearGradient id="lg2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2c4a6e"/><stop offset="1" stop-color="#f2b880"/></linearGradient></defs><path d="M6 44V22a18 18 0 0 1 36 0v22z" fill="url(#lg2)"/><circle cx="24" cy="24" r="6.5" fill="#fff4e2"/><path d="M6 33c4-2.4 8-2.4 12 0s8 2.4 12 0 8-2.4 12 0V44H6z" fill="#173247"/><path d="M11 38.5c3-1.6 6-1.6 9 0s6 1.6 9 0 6-1.6 9 0" stroke="#8ed1c6" stroke-width="1.6" fill="none" stroke-linecap="round" opacity=".8"/></svg>
+    <h1>Refugio</h1>
+    <p id="inicioTexto">Toca para empezar en pantalla completa</p>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

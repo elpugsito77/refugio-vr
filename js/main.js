@@ -297,12 +297,12 @@ function ajustarPantalla(fps) {
   } else { lentoPC = 0; rapidoPC = 0; }
 }
 
-// Pide a los lentes 90 Hz (fluido y alcanzable). Antes pedía 120 y, como no le alcanzaba, cada
-// ~20 segundos subía y bajaba de tasa: cada cambio se sentía como un tirón.
+// Pide a los lentes 72 Hz, su tasa nativa. A 90 Hz a veces no alcanzaba a dibujar a tiempo y los
+// lentes repetían el cuadro anterior: eso se veía como la imagen "doble" o un tirón.
 async function ajustarFPS(sesion) {
   tasasDisponibles = [...(sesion.supportedFrameRates || [])].sort((a, b) => b - a);
   if (!tasasDisponibles.length || !sesion.updateTargetFrameRate) return;
-  await cambiarTasa(tasasDisponibles.find(r => r <= 90) ?? tasasDisponibles[tasasDisponibles.length - 1]);
+  await cambiarTasa(tasasDisponibles.find(r => r <= 72) ?? tasasDisponibles[tasasDisponibles.length - 1]);
 }
 async function cambiarTasa(r) {
   const s = renderer.xr.getSession();

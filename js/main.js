@@ -8,8 +8,8 @@ import { Panel } from './panel.js';
 const $ = s => document.querySelector(s);
 
 // ---------- motor 3D ----------
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(1);
 renderer.setSize(innerWidth, innerHeight);
 renderer.xr.enabled = true;
 renderer.xr.setReferenceSpaceType('local-floor');
@@ -250,7 +250,36 @@ function ponerCalidad(c) {
   G.uCal.value = CALIDADES[c].detalle;
   marcarSegmento('#segCalidad', c);
   try { renderer.xr.setFoveation(CALIDADES[c].fov); } catch { }
+  aplicarResolucion();
   panel.dibujar();
+}
+
+// ---------- resolución en la compu/celular (resolución dinámica) ----------
+// En pantalla completa de una compu se dibujaban hasta ~4,6 millones de píxeles por cuadro, por eso
+// se trababa aunque en la ventanita de prueba fuera fluido. Ahora hay un tope de píxeles y, si los
+// FPS caen, la resolución baja sola (y sube despacito cuando sobra potencia).
+let escalaDin = 1;
+const MAX_PIXELES = 1.4e6;   // ~1600×900: se ve nítido y casi cualquier tarjeta lo mueve a 60
+function aplicarResolucion() {
+  if (renderer.xr.isPresenting) return;
+  const px = innerWidth * innerHeight;
+  const base = Math.min(devicePixelRatio, 1.25, Math.sqrt(MAX_PIXELES / px));
+  renderer.setPixelRatio(Math.max(0.45, base * CALIDADES[calidad].escala * escalaDin));
+  renderer.setSize(innerWidth, innerHeight);
+}
+let lentoPC = 0, rapidoPC = 0;
+function ajustarPantalla(fps) {
+  if (document.hidden) return;
+  if (fps < 48) {
+    rapidoPC = 0;
+    if (++lentoPC >= 2) {
+      lentoPC = 0;
+      if (escalaDin > 0.55) { escalaDin = Math.max(0.55, escalaDin * 0.82); aplicarResolucion(); }
+    }
+  } else if (fps >= 58) {
+    lentoPC = 0;
+    if (++rapidoPC >= 8 && escalaDin < 1) { rapidoPC = 0; escalaDin = Math.min(1, escalaDin * 1.1); aplicarResolucion(); }
+  } else { lentoPC = 0; rapidoPC = 0; }
 }
 
 // Pide a los lentes 90 Hz (fluido y alcanzable). Antes pedía 120 y, como no le alcanzaba, cada
@@ -283,7 +312,7 @@ function medirFPS(ahora) {
         else { const menor = tasasDisponibles.find(r => r < fpsObjetivo); if (menor) cambiarTasa(menor); }
       }
     } else malos = 0;
-  }
+  } else if (!renderer.xr.isPresenting) ajustarPantalla(fpsActual);
   panel.ponerFPS(renderer.xr.isPresenting ? fpsActual : 0, fpsObjetivo);
 }
 
@@ -304,7 +333,7 @@ async function entrar(modo) {
     panel.pendienteColocar = true;
     $('#menu').classList.add('oculto');
     sesion.addEventListener('end', () => {
-      modoAR = false; aplicarModo();
+      modoAR = false; aplicarModo(); aplicarResolucion();
       fpsObjetivo = 0; tasasDisponibles = [];
       panel.grupo.visible = false;
       $('#menu').classList.remove('oculto');
@@ -326,7 +355,7 @@ addEventListener('pointermove', e => {
 });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
+  aplicarResolucion();
 });
 
 // ---------- bucle principal ----------

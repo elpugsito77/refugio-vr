@@ -264,17 +264,32 @@ function aplicarResolucion() {
   if (renderer.xr.isPresenting) return;
   const px = innerWidth * innerHeight;
   const base = Math.min(devicePixelRatio, 1.25, Math.sqrt(MAX_PIXELES / px));
-  renderer.setPixelRatio(Math.max(0.45, base * CALIDADES[calidad].escala * escalaDin));
+  renderer.setPixelRatio(Math.max(0.3, base * CALIDADES[calidad].escala * escalaDin));
   renderer.setSize(innerWidth, innerHeight);
 }
 let lentoPC = 0, rapidoPC = 0;
+// medidor en el menú: qué tarjeta de video usa el navegador, FPS y resolución real
+const TARJETA = (() => {
+  try {
+    const gl = renderer.getContext(), e = gl.getExtension('WEBGL_debug_renderer_info');
+    const t = e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    return t.replace(/^ANGLE \(/, '').replace(/\s*\(0x[0-9a-f]+\)/i, '').replace(/ Direct3D.*$/, '').replace(/,\s*$/, '').replace(/^[^,]+,\s*/, '');
+  } catch { return 'desconocida'; }
+})();
+const INTEGRADA = /intel|uhd|iris|radeon\(tm\) graphics|vega|swiftshader|basic render|llvmpipe/i.test(TARJETA);
+function pintarMedidor() {
+  const m = $('#medidor'); if (!m || $('#menu').classList.contains('oculto')) return;
+  const c = renderer.domElement;
+  m.innerHTML = `<b>${fpsActual} FPS</b> · ${c.width}×${c.height} px<br>Tarjeta: <span class="${INTEGRADA ? 'mal' : ''}">${TARJETA}</span>` +
+    (INTEGRADA ? '<br><span class="mal">El navegador está usando la tarjeta integrada (la lenta). En Windows: Configuración → Pantalla → Gráficos → tu navegador → Alto rendimiento.</span>' : '');
+}
 function ajustarPantalla(fps) {
   if (document.hidden) return;
   if (fps < 48) {
     rapidoPC = 0;
     if (++lentoPC >= 2) {
       lentoPC = 0;
-      if (escalaDin > 0.55) { escalaDin = Math.max(0.55, escalaDin * 0.82); aplicarResolucion(); }
+      if (escalaDin > 0.4) { escalaDin = Math.max(0.4, escalaDin * 0.82); aplicarResolucion(); }
     }
   } else if (fps >= 58) {
     lentoPC = 0;
@@ -312,7 +327,7 @@ function medirFPS(ahora) {
         else { const menor = tasasDisponibles.find(r => r < fpsObjetivo); if (menor) cambiarTasa(menor); }
       }
     } else malos = 0;
-  } else if (!renderer.xr.isPresenting) ajustarPantalla(fpsActual);
+  } else if (!renderer.xr.isPresenting) { ajustarPantalla(fpsActual); pintarMedidor(); }
   panel.ponerFPS(renderer.xr.isPresenting ? fpsActual : 0, fpsObjetivo);
 }
 

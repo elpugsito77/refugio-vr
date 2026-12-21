@@ -193,5 +193,9 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.15); }
 .kofi svg { width: 20px; height: 20px; }
 .enlace-gh { display: block; margin-top: 10px; text-align: center; font-size: 12.5px; color: var(--tenue); }
 
+.medidor { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; background: rgba(0,0,0,0.25); font-size: 12px; line-height: 1.5; color: var(--tenue); font-variant-numeric: tabular-nums; }
+.medidor b { color: var(--texto); font-weight: 600; }
+.medidor .mal { color: #ffb4a0; }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media (max-width: 480px) { #menu { top: 8px; left: 8px; bottom: 8px; width: calc(100vw - 16px); padding: 18px 16px; } }

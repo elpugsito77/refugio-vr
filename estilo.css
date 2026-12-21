@@ -183,5 +183,15 @@ input[type=range]:active::-webkit-slider-thumb { transform: scale(1.15); }
 .playlists button .quitar { margin-left: auto; opacity: .5; padding: 2px 4px; }
 #musError:empty { display: none; }
 
+/* apoyo con donativo: tranquilo, sin competir con «Entrar en VR» */
+.apoyo { margin-top: 18px; padding: 16px; border-radius: 18px; background: rgba(246, 201, 154, 0.07); border: 1px solid rgba(246, 201, 154, 0.18); }
+.apoyo p { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: var(--texto); }
+.kofi { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 11px; border-radius: 14px; font-weight: 600; font-size: 14.5px;
+  text-decoration: none; color: #f6c99a; border: 1px solid rgba(246, 201, 154, 0.45); transition: background .2s, color .2s, transform .15s var(--suave); }
+.kofi:hover { background: #f6c99a; color: #2a1406; }
+.kofi:active { transform: scale(0.97); }
+.kofi svg { width: 20px; height: 20px; }
+.enlace-gh { display: block; margin-top: 10px; text-align: center; font-size: 12.5px; color: var(--tenue); }
+
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 @media (max-width: 480px) { #menu { top: 8px; left: 8px; bottom: 8px; width: calc(100vw - 16px); padding: 18px 16px; } }

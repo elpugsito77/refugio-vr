@@ -48,7 +48,9 @@ Así te aparece en tu biblioteca, junto a tus otras apps:
 
 ### Donativos
 
-Refugio es y seguirá siendo gratis. Si te gusta y quieres apoyar para que siga creciendo, puedes hacer un donativo voluntario. *(Pronto pondremos aquí cómo donar.)*
+Refugio es y seguirá siendo gratis. Si te gusta y quieres apoyar para que siga creciendo, puedes hacer un donativo voluntario:
+
+☕ **https://ko-fi.com/elpugsito77**
 
 ---
 
@@ -93,7 +95,9 @@ The app's menus are in Spanish for now.
 
 ### Donations
 
-Refugio is and will stay free. If you enjoy it and want to help it grow, you can make a voluntary donation. *(Donation details coming soon.)*
+Refugio is and will stay free. If you enjoy it and want to help it grow, you can make a voluntary donation:
+
+☕ **https://ko-fi.com/elpugsito77**
 
 ---
 

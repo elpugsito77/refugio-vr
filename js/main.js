@@ -434,6 +434,10 @@ renderer.setAnimationLoop(ahora => {
     if (panel.pendienteColocar && camPos.y > 0.2) { panel.colocar(cam); panel.mostrar(); panel.pendienteColocar = false; }
     panel.update(controladores, t);
     if (modoAR && modoPintar) for (const c of controladores) if (c.userData.pinta && !panel.hover.get(c)) pintarVentana(c, ahora);
+    // mientras sostienes el panel: stick arriba/abajo lo aleja o acerca, izquierda/derecha lo gira
+    if (panel.agarradoPor) { const gp = panel.agarradoPor.userData.fuente?.gamepad; const ax = gp?.axes?.[2] ?? 0, ay = gp?.axes?.[3] ?? 0;
+      if (Math.abs(ay) > 0.2) panel.grupo.position.z = Math.max(-2.5, Math.min(0.1, panel.grupo.position.z + ay * dt * 0.9));
+      if (Math.abs(ax) > 0.2) panel.grupo.rotateY(-ax * dt * 1.8); }
     if (modoAR) for (const c of controladores) {
       const gp = c.userData.fuente?.gamepad; if (!gp || panel.agarradoPor) continue;
       const y = gp.axes?.[3] ?? 0;
@@ -559,6 +563,24 @@ $('#inicio').addEventListener('click', () => {
   else pantallaCompleta();            // en compu/celular: pantalla completa
 });
 $('#btnCompleta').onclick = () => pantallaCompleta();
+
+// ---------- descargar / instalar como app (Quest, Android, iPhone, PC) ----------
+let pedirInstalar = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); pedirInstalar = e; });
+const yaInstalada = matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches || navigator.standalone;
+if (yaInstalada) $('#btnInstalar').hidden = true;
+addEventListener('appinstalled', () => { $('#btnInstalar').hidden = true; $('#instalarAyuda').hidden = false; $('#instalarAyuda').textContent = 'Listo: Refugio ya está instalado. Búscalo en tus apps (en los Quest, en tu Biblioteca).'; });
+$('#btnInstalar').onclick = async () => {
+  if (pedirInstalar) { pedirInstalar.prompt(); try { await pedirInstalar.userChoice; } catch (e) { } pedirInstalar = null; return; }
+  const ua = navigator.userAgent, ayuda = $('#instalarAyuda');
+  const pasos = /OculusBrowser|Quest|Pacific/i.test(ua)
+    ? ['Estás en el navegador de los Quest: toca el ícono de <b>instalar</b> en la barra de dirección, o el menú <b>⋯</b> → <b>Instalar app</b>.', 'Refugio aparece en tu <b>Biblioteca</b> (filtra por "Apps desconocidas" o "Todas").', 'Ábrelo desde ahí y toca <b>Entrar en VR</b>.']
+    : /iPhone|iPad|iPod/.test(ua) ? ['Abre esta página en <b>Safari</b>.', 'Toca <b>Compartir</b> ⬆.', 'Elige <b>Agregar a pantalla de inicio</b>.']
+    : /Android/.test(ua) ? ['Toca el menú <b>⋮</b> de Chrome.', 'Elige <b>Instalar app</b> (o "Agregar a pantalla principal").']
+    : ['En Chrome o Edge, toca el ícono de <b>instalar</b> ⊕ al final de la barra de dirección.', 'O en el menú <b>⋮</b> → <b>Instalar Refugio</b>.', 'Para los Quest, abre esta misma página en el navegador de los lentes y repite ahí.'];
+  ayuda.innerHTML = 'Para descargarla:<ol>' + pasos.map(p => '<li>' + p + '</li>').join('') + '</ol>';
+  ayuda.hidden = !ayuda.hidden;
+};
 $('#segCalidad').addEventListener('click', ev => { const b = ev.target.closest('[data-valor]'); if (b) ponerCalidad(b.dataset.valor); });
 ponerCalidad(calidad);
 

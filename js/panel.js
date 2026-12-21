@@ -36,7 +36,7 @@ export class Panel {
     this.tex.anisotropy = 4;
     const ancho = 0.72;
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(ancho, ancho * H / W),
-      new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthTest: false, fog: false }));
+      new THREE.MeshBasicMaterial({ map: this.tex, transparent: true, depthTest: false, fog: false, side: THREE.DoubleSide }));
     this.mesh.renderOrder = 10;
     this.orbe = new THREE.Mesh(new THREE.SphereGeometry(0.035, 20, 14),
       new THREE.MeshBasicMaterial({ color: 0x9fe0ff, transparent: true, opacity: 0.85, depthTest: false, fog: false }));
@@ -61,6 +61,14 @@ export class Panel {
     this.asa.position.set(0, -ancho * H / W / 2 - 0.035, 0);
     this.grupo = new THREE.Group();
     this.grupo.add(this.mesh, this.orbe, this.fpsMesh, this.asa);
+    // agarraderas en las 4 esquinas: de cualquiera puedes tomar el panel y girarlo como quieras
+    this.esquinas = [];
+    const mx = ancho / 2, my = ancho * H / W / 2;
+    for (const [sx, sy] of [[-1, 1], [1, 1], [-1, -1], [1, -1]]) {
+      const e = new THREE.Mesh(new THREE.SphereGeometry(0.022, 14, 10),
+        new THREE.MeshBasicMaterial({ color: 0xdde8f5, transparent: true, opacity: 0.5, depthTest: false, fog: false }));
+      e.renderOrder = 11; e.position.set(sx * mx, sy * my, 0.005); this.grupo.add(e); this.esquinas.push(e);
+    }
     this.agarradoPor = null;
     this.recienSoltado = false;
     this.botones = [];
@@ -166,8 +174,8 @@ export class Panel {
     this.tex.needsUpdate = true;
   }
 
-  mostrar() { this.abierto = true; this.asa.visible = true; this.mesh.visible = true; this.orbe.visible = false; this.fpsMesh.visible = !!this._fpsTxt; this.dibujar(); }
-  ocultar() { if (this.agarradoPor) return; this.abierto = false; this.asa.visible = false; this.mesh.visible = false; this.orbe.visible = true; this.fpsMesh.visible = false; }
+  mostrar() { this.abierto = true; this.asa.visible = true; for (const e of this.esquinas || []) e.visible = true; this.mesh.visible = true; this.orbe.visible = false; this.fpsMesh.visible = !!this._fpsTxt; this.dibujar(); }
+  ocultar() { if (this.agarradoPor) return; this.abierto = false; this.asa.visible = false; for (const e of this.esquinas) e.visible = false; this.mesh.visible = false; this.orbe.visible = true; this.fpsMesh.visible = false; }
   alternar() { this.abierto ? this.ocultar() : this.mostrar(); }
 
   colocar(cam) {
@@ -194,10 +202,7 @@ export class Panel {
     const c = this.agarradoPor; if (!c) return;
     this.agarradoPor = null; this.recienSoltado = true;
     (this.padre || c.parent).attach(this.grupo);
-    const pos = new THREE.Vector3(); (cam.isArrayCamera ? cam : cam).getWorldPosition(pos);
-    const yo = this.grupo.getWorldPosition(new THREE.Vector3());
-    pos.y = yo.y;   // queda derecho (no inclinado)
-    this.grupo.lookAt(pos);
+    // se queda exactamente como lo dejaste (girado, inclinado o volteado)
     this.asa.material.opacity = 0.55; this.asa.material.color.set(0xdde8f5);
   }
 
@@ -212,11 +217,11 @@ export class Panel {
         c.getWorldPosition(o); c.getWorldQuaternion(q);
         d.set(0, 0, -1).applyQuaternion(q);
         this.ray.set(o, d);
-        const objs = this.abierto ? [this.mesh, this.asa] : [this.orbe];
+        const objs = this.abierto ? [this.mesh, this.asa, ...this.esquinas] : [this.orbe];
         const hit = this.agarradoPor === c ? null : this.ray.intersectObjects(objs, false)[0];
         if (hit) {
           dist = hit.distance;
-          id = hit.object === this.asa ? 'asa' : this.abierto ? this._probar(hit.uv) : 'orbe';
+          id = (hit.object === this.asa || this.esquinas.includes(hit.object)) ? 'asa' : this.abierto ? this._probar(hit.uv) : 'orbe';
         }
         punto.visible = !!hit;
         punto.position.set(0, 0, -dist);
@@ -224,7 +229,7 @@ export class Panel {
       rayo.scale.z = dist;
       if (this.hover.get(c) !== id) { this.hover.set(c, id); cambio = true; }
     }
-    if (!this.agarradoPor) { const sobreAsa = [...this.hover.values()].includes('asa'); this.asa.material.opacity = sobreAsa ? 0.9 : 0.55; this.asa.scale.y = sobreAsa ? 1.4 : 1; }
+    if (!this.agarradoPor) { const sobreAsa = [...this.hover.values()].includes('asa'); this.asa.material.opacity = sobreAsa ? 0.9 : 0.55; this.asa.scale.y = sobreAsa ? 1.4 : 1; for (const e of this.esquinas) { e.material.opacity = sobreAsa ? 0.95 : 0.5; e.scale.setScalar(sobreAsa ? 1.35 : 1); } }
     if (cambio && this.abierto) this.dibujar();
   }
 

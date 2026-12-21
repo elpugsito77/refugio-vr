@@ -66,6 +66,10 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
   box-shadow: 0 10px 24px -10px rgba(233, 143, 106, 0.8), 0 1px 0 rgba(255,255,255,0.45) inset; }
 .principal:hover:not(:disabled) { background: linear-gradient(180deg, #f9d6af, #ee9c79); box-shadow: 0 14px 30px -10px rgba(233, 143, 106, 0.9), 0 1px 0 rgba(255,255,255,0.5) inset; }
 .secundario { background: transparent; border: 1px solid rgba(233, 238, 242, 0.16); font-weight: 500; }
+.instalar { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 8px; }
+.instalar svg { width: 18px; height: 18px; }
+.instalar-ayuda { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: rgba(233, 238, 242, 0.06); line-height: 1.5; }
+.instalar-ayuda ol { margin: 4px 0 0; padding-left: 20px; }
 .secundario:hover:not(:disabled) { background: rgba(233, 238, 242, 0.06); border-color: rgba(233, 238, 242, 0.28); }
 .entrar { display: grid; gap: 10px; }
 #btnCompleta { margin-top: 12px; padding: 11px; font-size: 14px; }

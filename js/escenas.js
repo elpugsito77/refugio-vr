@@ -317,7 +317,7 @@ function mallaRadial(angulos = 180, anillos = 96) {
   return g;
 }
 
-function crearAgua(o) {
+export function crearAgua(o) {
   const olas = o.olas.concat(Array(NW).fill([1, 0, 0, 1])).slice(0, NW);
   const uniforms = {
     ...CIELO.uniforms,

@@ -1,7 +1,7 @@
 // Guarda Refugio en los lentes la primera vez que lo abres. Las siguientes veces abre al instante
 // desde la copia guardada, aunque el internet falle o el servidor (Netlify / jsDelivr) no responda.
 // En segundo plano descarga la versión nueva, así que tus cambios siguen llegando.
-const CACHE = 'refugio-v15';
+const CACHE = 'refugio-v16';
 const CDN = 'https://cdn.jsdelivr.net/';
 
 self.addEventListener('install', () => self.skipWaiting());

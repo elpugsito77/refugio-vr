@@ -116,12 +116,14 @@ export class Panel {
   // Redibuja el panel solo si algo de lo que muestra cambió (subir la imagen a la GPU es lo que da tirones).
   dibujar(forzar = false) {
     const g = this.g, a = this.app, e = a.musica.estado;
-    const firma = [a.escenaId, a.volAmb, a.calidad, a.balanceo, a.modoAR, a.cortina, a.pintando, this.vista, this.grupoVisto, this.pagGrupos, this.pagCanciones, a.musica.mias.length, e.conCanciones, e.cancion?.uri, e.uri, e.nombre, e.reproduciendo, e.listo, e.error, JSON.stringify(a.clima), ...[...this.hover.values()].map(v => v === '__panel' ? '' : v)].join('|');
+    const firma = [a.opciones?.map(o => o.id + o.valor()).join(), a.escenaId, a.volAmb, a.calidad, a.balanceo, a.modoAR, a.cortina, a.pintando, this.vista, this.grupoVisto, this.pagGrupos, this.pagCanciones, a.musica.mias.length, e.conCanciones, e.cancion?.uri, e.uri, e.nombre, e.reproduciendo, e.listo, e.error, JSON.stringify(a.clima), ...[...this.hover.values()].map(v => v === '__panel' ? '' : v)].join('|');
     if (!forzar && firma === this._firma) return;
     this._firma = firma;
     this.botones = [];
     g.clearRect(0, 0, W, H);
     g.fillStyle = 'rgba(14,20,32,0.88)'; rr(g, 0, 0, W, H, 36); g.fill();
+    if (this.vista === 'opciones' && !a.opciones) this.vista = 'inicio';
+    if (this.vista === 'opciones') { this._dibujarOpciones(g, a.opciones); this.tex.needsUpdate = true; return; }
     if (this.vista === 'musica') { this._dibujarMusica(g, a.musica); this.tex.needsUpdate = true; return; }
 
     texto(g, 'Refugio', 40, 52, 42, { peso: '700', alinear: 'left' });
@@ -129,12 +131,12 @@ export class Panel {
     texto(g, actual ? `${actual.icono}  ${actual.nombre}` : '', W - 40, 52, 30, { alinear: 'right', color: '#bfe6ff' });
 
     // escenarios
-    const gap = 12, bw = (W - 80 - gap * (a.escenas.length - 1)) / a.escenas.length;
+    const gap = 10, porFila = Math.ceil(a.escenas.length / 2), bw = (W - 80 - gap * (porFila - 1)) / porFila;
     a.escenas.forEach((s, i) => {
-      const x = 40 + i * (bw + gap);
-      this.boton('escena:' + s.id, x, 95, bw, 140, (g, cx, cy) => {
-        texto(g, s.icono, cx, cy - 18, 52, { peso: '400' });
-        texto(g, s.nombre, cx, cy + 40, 24);
+      const x = 40 + (i % porFila) * (bw + gap), y = 92 + Math.floor(i / porFila) * 76;
+      this.boton('escena:' + s.id, x, y, bw, 66, (g, cx, cy) => {
+        texto(g, s.icono, x + 34, cy, 36, { peso: '400' });
+        texto(g, s.nombre, x + 62, cy, 24, { alinear: 'left', max: bw - 70 });
       }, { activo: s.id === a.escenaId });
     });
 
@@ -168,16 +170,34 @@ export class Panel {
       fc.forEach(([id, t], i) => this.boton(id, 40 + i * (cw + 12), 600, cw, 76, (g, cx, cy) => texto(g, t, cx, cy, 20, { max: cw - 14 })));
     }
 
+    else if (a.opciones) this.boton('verOpciones', 40, 600, W - 80, 76, (g, cx, cy) => texto(g, 'Opciones de este lugar', cx, cy, 26));
+
     // fila inferior
     const abajo = [['ocultar', 'Ocultar'], ['recentrar', 'Traer panel'], ['calidad', 'Calidad: ' + a.calidad]];
     if (a.escenaId === 'altamar') abajo.push(['balanceo', 'Balanceo: ' + a.balanceo]);
     if (a.modoAR) abajo.splice(2, 1, ['cortina-', 'Cortina ▲'], ['cortina+', 'Cortina ▼ ' + Math.round(a.cortina * 100) + '%']);
+    if (c && a.opciones && !a.modoAR) abajo.splice(2, 0, ['verOpciones', 'Opciones']);
     abajo.push(['salir', 'Salir']);
     if (a.modoAR) { abajo.splice(1, 0, ['pintar', a.pintando ? 'Pintando ✓' : 'Pintar ventana'], ['borrarVentanas', 'Borrar ventanas']); abajo.splice(abajo.findIndex(x => x[0] === 'ocultar'), 1); }
     const fw = (W - 80 - 12 * (abajo.length - 1)) / abajo.length;
     abajo.forEach(([id, t], i) => this.boton(id, 40 + i * (fw + 12), 700, fw, 76, (g, cx, cy) => texto(g, t, cx, cy, abajo.length > 5 ? 16 : abajo.length > 4 ? 19 : 22, { max: fw - 16 })));
 
     this.tex.needsUpdate = true;
+  }
+
+  // Lo que se puede cambiar en cada mundo: ‹ valor ›
+  _dibujarOpciones(g, ops) {
+    this.boton('volver', 40, 24, 150, 60, (g, cx, cy) => texto(g, '‹ Volver', cx, cy, 24));
+    texto(g, 'Opciones de este lugar', W - 40, 54, 30, { alinear: 'right', peso: '700', max: 420 });
+    const cw = (W - 80 - 24) / 2;
+    ops.forEach((o, i) => {
+      const x = 40 + (i % 2) * (cw + 24), y = 104 + Math.floor(i / 2) * 97;
+      g.fillStyle = 'rgba(255,255,255,0.05)'; rr(g, x, y, cw, 87, 18); g.fill();
+      this.boton('op-:' + o.id, x + 8, y + 10, 72, 67, (g, cx, cy) => texto(g, '‹', cx, cy - 3, 46));
+      this.boton('op+:' + o.id, x + cw - 80, y + 10, 72, 67, (g, cx, cy) => texto(g, '›', cx, cy - 3, 46));
+      texto(g, o.nombre, x + cw / 2, y + 26, 19, { peso: '500', color: '#b8c9da', max: cw - 180 });
+      texto(g, o.valor(), x + cw / 2, y + 58, 26, { peso: '700', max: cw - 180 });
+    });
   }
 
   // Playlists a la izquierda, canciones de la playlist elegida a la derecha.
@@ -245,12 +265,12 @@ export class Panel {
   ocultar() { if (this.agarradoPor) return; this.abierto = false; this.asa.visible = false; for (const e of this.esquinas) e.visible = false; this.mesh.visible = false; this.orbe.visible = true; this.fpsMesh.visible = false; }
   alternar() { this.abierto ? this.ocultar() : this.mostrar(); }
 
-  colocar(cam) {
+  colocar(cam, giro = 0) {   // giro: hacia tu izquierda, para no tapar la mesa
     const pos = new THREE.Vector3(), dir = new THREE.Vector3();
     cam.getWorldPosition(pos); cam.getWorldDirection(dir);
     dir.y = 0;
     if (dir.lengthSq() < 1e-4) dir.set(0, 0, -1);
-    dir.normalize();
+    dir.normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), giro);
     const destino = pos.clone().addScaledVector(dir, 0.7);
     destino.y = pos.y - 0.28;
     if (this.grupo.parent) { this.grupo.parent.updateMatrixWorld(true); this.grupo.parent.worldToLocal(destino); }

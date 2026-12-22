@@ -1,9 +1,13 @@
 import * as THREE from 'three';
-import { ESCENAS, CIELO, G, particulas, relampagos } from './escenas.js';
+import { ESCENAS as PAISAJES, CIELO, G, particulas, relampagos } from './escenas.js';
 import { HORAS, cargarClima, guardarClima, resolverClima } from './clima.js';
 import { Ambiente } from './audio.js';
 import { Musica, PLAYLISTS } from './spotify.js';
 import { Panel } from './panel.js';
+import { MUNDOS } from './mundos.js';
+import { Interaccion, COLORES_MANOS } from './interaccion.js';
+
+const ESCENAS = [...PAISAJES, ...MUNDOS];   // los paisajes de siempre y después los mundos en primera persona
 
 const $ = s => document.querySelector(s);
 
@@ -80,7 +84,8 @@ const app = {
   get fpsObjetivo() { return fpsObjetivo; },
   musica,
   accion,
-  get clima() { return clima; },
+  get clima() { return actual?.def.sinClima ? null : clima; },
+  get opciones() { return opcionesMundo(); },
   get modoAR() { return modoAR; },
   get cortina() { return cortina; },
   get pintando() { return modoPintar; },
@@ -117,13 +122,14 @@ function ponerEscena(id) {
     // Se borra el escenario anterior de la memoria de los lentes (antes se quedaban todos guardados
     // y, al cambiar varias veces, el navegador de los Quest se quedaba sin memoria y cerraba la página).
     const o = actual.obj;
+    interaccion.soltarTodo(); o.cerrar?.();
     scene.remove(o.mundo, o.efectos);
     if (o.barca) dolly.remove(o.barca);
     for (const parte of [o.mundo, o.efectos, o.barca]) if (parte) liberar(parte);
     delete construidas[actual.def.id];
   }
   if (!construidas[def.id]) {
-    const obj = def.construir();
+    const obj = def.construir({ audio, alSentar });
     scene.add(obj.mundo, obj.efectos);
     construidas[def.id] = { def, obj };
   }
@@ -131,10 +137,15 @@ function ponerEscena(id) {
   dolly.position.set(0, 0, 0); dolly.quaternion.identity();
   if (actual.obj.barca) dolly.add(actual.obj.barca);
   camera.position.y = actual.obj.barca ? 1.25 : 1.6;   // en la barca, vista sentado
+  interaccion.ponerMundo(actual.obj);
+  if (actual.obj.primeraPersona) { yaw = 0; pitch = actual.obj.asiento.mira || 0; }
+  if (renderer.xr.isPresenting) panel.pendienteColocar = true;
+  $('#clima').hidden = !!def.sinClima;
   $('#filaBalanceo').hidden = !actual.obj.barca;
   clima = cargarClima(def);
   aplicarClima();
   audio.escena(def.id);
+  pintarOpciones();
   localStorage.setItem('refugio_escena', def.id);
   pintarEscenasMenu();
   panel.dibujar();
@@ -157,6 +168,12 @@ function aplicarClima() {
   hemi.color.set(r.luz.cielo); hemi.groundColor.set(r.luz.suelo);
   hemiBase = r.luz.hemi; hemi.intensity = hemiBase;
   sol.color.set(r.luz.sol); sol.intensity = r.luz.solInt;
+  if (def.interior) {   // bajo techo: la luz es la del lugar, no la del sol
+    const f = def.sinClima ? 1 : { dia: 1.3, amanecer: 1.1, noche: 0.72 }[clima.hora] || 1;
+    hemi.color.set(def.luz.cielo); hemi.groundColor.set(def.luz.suelo); hemiBase = hemi.intensity = def.luz.hemi * f;
+    sol.color.set(def.luz.sol); sol.intensity = def.luz.solInt * f; sol.position.set(...def.dirSol).multiplyScalar(100);
+    renderer.toneMappingExposure = def.exposicion;
+  }
   nieblaActual = new THREE.Fog(r.niebla[0], r.niebla[1], r.niebla[2]);
   if (obj.agua) {
     const au = obj.agua.uniforms;
@@ -166,7 +183,10 @@ function aplicarClima() {
   }
   // lluvia (o nevada en el escenario de nieve)
   const cant = Math.max(0, Math.min(1, clima.lluvia));
-  if (obj.precip) {
+  if (def.interior) {   // la lluvia cae afuera y se oye más suave
+    lluvia.visible = false;
+    audio.setLluvia(def.sinLluvia ? 0 : cant * 0.4);
+  } else if (obj.precip) {
     obj.precip.visible = cant > 0.02;
     obj.precip.geometry.setDrawRange(0, Math.ceil(obj.precip.geometry.attributes.position.count * cant));
     lluvia.visible = false;
@@ -177,6 +197,7 @@ function aplicarClima() {
     audio.setLluvia(cant);
   }
   if (!r.truenos) { u.uFlash.value = 0; hemi.intensity = hemiBase; }
+  obj.alClima?.(r, clima);
   aplicarModo();
   pintarClimaMenu();
   panel.dibujar();
@@ -200,7 +221,7 @@ function liberar(raiz) {
 function aplicarModo() {
   if (!actual) return;
   actual.obj.mundo.visible = !modoAR;       // en realidad mixta se ve tu cuarto + el cielo arriba
-  actual.obj.efectos.visible = true;
+  actual.obj.efectos.visible = !(modoAR && actual.def.interior);
   if (actual.obj.barca) actual.obj.barca.visible = !modoAR;
   cielo.uniforms.uAR.value = modoAR ? 1 : 0;
   cielo.uniforms.uCortina.value = cortina;
@@ -212,6 +233,7 @@ function aplicarModo() {
 // ---------- acciones (panel VR y menú) ----------
 function accion(id) {
   if (id.startsWith('escena:')) return ponerEscena(id.slice(7));
+  if (id.startsWith('op-:') || id.startsWith('op+:')) return cambiarOpcion(id.slice(4), id[2] === '-' ? -1 : 1);
   if (id.startsWith('grupo:')) {
     const uri = id.slice(6);
     panel.verGrupo(uri);
@@ -231,6 +253,7 @@ function accion(id) {
     case 'sig': musica.saltar(1); break;
     case 'ant': musica.saltar(-1); break;
     case 'verMusica': panel.verMusica(true); break;
+    case 'verOpciones': panel.vista = 'opciones'; break;
     case 'volver': panel.verMusica(false); break;
     case 'grupos-': panel.pagina('pagGrupos', -1); break;
     case 'grupos+': panel.pagina('pagGrupos', 1); break;
@@ -251,7 +274,7 @@ function accion(id) {
     case 'borrarVentanas': borrarVentanas(); break;
     case 'cortina-': ponerCortina(cortina - 0.1); break;
     case 'cortina+': ponerCortina(cortina + 0.1); break;
-    case 'recentrar': panel.pendienteColocar = true; break;
+    case 'recentrar': panel.pendienteColocar = true; if (actual.obj.primeraPersona && !actual.obj.permitido) interaccion.sentarPendiente = true; break;
     case 'salir': renderer.xr.getSession()?.end(); break;
   }
   $('#volAmb').value = audio.volumen; rellenar($('#volAmb'));
@@ -277,15 +300,38 @@ const controladores = [0, 1].map(i => {
   const punto = new THREE.Mesh(new THREE.SphereGeometry(0.008, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }));
   punto.name = 'punto'; punto.visible = false;
   c.add(linea, punto);
-  c.addEventListener('selectstart', () => { const h = panel.hover.get(c); if (h === 'asa') panel.agarrar(c); else if (!h) c.userData.pinta = true; });
-  c.addEventListener('selectend', () => { c.userData.pinta = false; if (panel.agarradoPor === c) panel.soltar(renderer.xr.getCamera()); });
+  c.addEventListener('selectstart', () => { const h = panel.hover.get(c); if (h === 'asa') panel.agarrar(c); else if (!h && !interaccion.apretar(i, 'gatillo')) c.userData.pinta = true; });
+  c.addEventListener('selectend', () => { interaccion.soltar(i, 'gatillo'); c.userData.pinta = false; if (panel.agarradoPor === c) panel.soltar(renderer.xr.getCamera()); });
   c.addEventListener('select', () => { if (!panel.recienSoltado) panel.click(c); panel.recienSoltado = false; });
-  c.addEventListener('squeezestart', () => { const h = panel.hover.get(c); if (h && panel.abierto) panel.agarrar(c); else c.userData.alternar = true; });
-  c.addEventListener('squeezeend', () => { if (panel.agarradoPor === c) { panel.soltar(renderer.xr.getCamera()); panel.recienSoltado = false; } else if (c.userData.alternar) panel.alternar(); c.userData.alternar = false; });
+  c.addEventListener('squeezestart', () => { const h = panel.hover.get(c); if (h && panel.abierto) panel.agarrar(c); else if (!interaccion.apretar(i, 'lateral')) c.userData.alternar = true; });
+  c.addEventListener('squeezeend', () => { if (interaccion.soltar(i, 'lateral')) return; if (panel.agarradoPor === c) { panel.soltar(renderer.xr.getCamera()); panel.recienSoltado = false; } else if (c.userData.alternar) panel.alternar(); c.userData.alternar = false; });
   c.addEventListener('connected', ev => { c.userData.fuente = ev.data; });
   c.addEventListener('disconnected', () => { c.userData.fuente = null; });
   dolly.add(c);
   return c;
+});
+
+const interaccion = new Interaccion({ renderer, dolly, camera, audio, controladores, panel });
+function alSentar(levantarse) { interaccion.sentarPendiente = true; if (!levantarse && !renderer.xr.isPresenting) yaw = pitch = 0; }
+
+// ---------- opciones de cada mundo (acompañante, bebida, luces...) ----------
+function opcionesMundo() {
+  const o = actual?.obj; if (!o?.primeraPersona) return null;
+  return [...o.opciones.filter(x => !x.si || x.si()), { id: 'manos', nombre: 'Tus manos en VR', valor: () => COLORES_MANOS[interaccion.colorManos][0], cambiar: p => interaccion.cambiarManos(p) }];
+}
+function cambiarOpcion(id, paso) {
+  opcionesMundo()?.find(o => o.id === id)?.cambiar(paso);
+  pintarOpciones(); panel.dibujar();
+}
+function pintarOpciones() {
+  const l = opcionesMundo(); $('#opciones').hidden = !l; if (!l) return;
+  $('#opcionesAyuda').textContent = actual.obj.ayuda;
+  $('#opcionesLista').innerHTML = l.map(o => `<div class="opcion"><span>${esc(o.nombre)}</span><div><button data-op="${o.id}" data-paso="-1" aria-label="Anterior: ${esc(o.nombre)}">‹</button><b>${esc(o.valor())}</b><button data-op="${o.id}" data-paso="1" aria-label="Siguiente: ${esc(o.nombre)}">›</button></div></div>`).join('');
+}
+$('#opcionesLista').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-op]'); if (!b) return;
+  const { op, paso } = b.dataset; cambiarOpcion(op, +paso);
+  $(`#opcionesLista [data-op="${op}"][data-paso="${paso}"]`)?.focus();
 });
 
 // ---------- FPS y calidad ----------
@@ -391,11 +437,13 @@ async function entrar(modo) {
     panel.grupo.visible = true;
     panel.mostrar();
     panel.pendienteColocar = true;
+    interaccion.sentarPendiente = true;
     $('#menu').classList.add('oculto');
     sesion.addEventListener('end', () => {
       modoAR = false; aplicarModo(); aplicarResolucion();
       fpsObjetivo = 0; tasasDisponibles = [];
       panel.grupo.visible = false;
+      interaccion.soltarTodo(); interaccion.sentarPendiente = true;
       $('#menu').classList.remove('oculto');
     });
   } catch (e) {
@@ -405,9 +453,14 @@ async function entrar(modo) {
 
 // ---------- vista previa en pantalla (arrastrar para mirar) ----------
 let yaw = 0, pitch = 0, arrastrando = false, px = 0, py = 0;
-renderer.domElement.addEventListener('pointerdown', e => { arrastrando = true; px = e.clientX; py = e.clientY; });
-addEventListener('pointerup', () => { arrastrando = false; });
+renderer.domElement.addEventListener('pointerdown', e => { arrastrando = true; px = x0 = e.clientX; py = y0 = e.clientY; });
+let x0 = 0, y0 = 0;
+addEventListener('pointerup', e => {
+  if (arrastrando && Math.hypot(e.clientX - x0, e.clientY - y0) < 7) interaccion.clic(e.clientX, e.clientY);   // clic sin arrastrar: tocar cosas
+  arrastrando = false;
+});
 addEventListener('pointermove', e => {
+  if (!arrastrando && e.pointerType === 'mouse') renderer.domElement.style.cursor = e.target === renderer.domElement && interaccion.encima(e.clientX, e.clientY) ? 'pointer' : '';
   if (!arrastrando) return;
   yaw += (e.clientX - px) * 0.004; pitch += (e.clientY - py) * 0.004;
   pitch = Math.max(-1.3, Math.min(1.3, pitch));
@@ -428,7 +481,9 @@ renderer.setAnimationLoop(ahora => {
   if (!vr) camera.rotation.set(-pitch, -yaw, 0, 'YXZ');
   const cam = vr ? renderer.xr.getCamera() : camera;
   if (!vr) camera.updateMatrixWorld();
-  cam.getWorldPosition(camPos);
+  // en estos mundos te sentamos o caminas: hace falta tu posición dentro del mundo, no la de tu cuarto
+  const cabeza = vr && actual?.obj.primeraPersona ? camera : cam;
+  cabeza.getWorldPosition(camPos);
 
   G.uTime.value = t;
   G.uCam.value.copy(camPos);
@@ -439,12 +494,12 @@ renderer.setAnimationLoop(ahora => {
   if (actual) {
     const ctx = { camPos, cielo, hemi, hemiBase, audio, dolly, balanceo };
     actual.obj.update(t, dt, ctx);
-    if (clima?.truenos) rayos(t, dt, ctx);
+    if (clima?.truenos && !actual.def.sinClima) rayos(t, dt, actual.def.interior ? { ...ctx, hemi: {} } : ctx);
   }
   audio.actualizarOyente(cam.matrixWorld);
 
   if (vr) {
-    if (panel.pendienteColocar && camPos.y > 0.2) { panel.colocar(cam); panel.mostrar(); panel.pendienteColocar = false; }
+    if (panel.pendienteColocar && camPos.y > 0.2 && !(actual.obj.primeraPersona && interaccion.sentarPendiente)) { panel.colocar(cabeza, actual.obj.primeraPersona && !modoAR ? 0.95 : 0); panel.mostrar(); panel.pendienteColocar = false; }
     panel.update(controladores, t);
     if (modoAR && modoPintar) for (const c of controladores) if (c.userData.pinta && !panel.hover.get(c)) pintarVentana(c, ahora);
     // mientras sostienes el panel: stick arriba/abajo lo aleja o acerca, izquierda/derecha lo gira
@@ -457,6 +512,7 @@ renderer.setAnimationLoop(ahora => {
       if (Math.abs(y) > 0.25) ponerCortina(cortina - y * dt * 0.6);
     }
   }
+  interaccion.update(dt, t, vr, modoAR, cabeza);
   renderer.render(scene, camera);
 });
 
@@ -519,6 +575,7 @@ function pintarEscenasMenu() {
       const k = e.cielo, hx = n => '#' + n.toString(16).padStart(6, '0');
       b.style.cssText = `--a:${hx(k.arriba)};--b:${hx(k.horizonte)};--c:${hx(e.luz.suelo)};--s:${hx(k.colorSol)};--sx:${50 + k.sol[0] * 40}%;--sy:${62 - k.sol[1] * 70}%;--so:${Math.min(1, k.intSol)}`;
       b.innerHTML = `<span class="cielito"></span><span class="nombre">${e.nombre}</span>`;
+      if (e.fondo) { b.firstChild.classList.add('dibujo'); b.firstChild.style.background = e.fondo; }
       b.onclick = () => { audio.iniciar(); ponerEscena(e.id); };
       cont.appendChild(b);
     }

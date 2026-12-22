@@ -339,6 +339,57 @@ export class Ambiente {
     s.connect(lp).connect(g).connect(pan); s.start(t, Math.random() * 6); s.stop(t + 10);
   }
 
+  // ---------- mundos en primera persona ----------
+  // Sonidos cortos: cartas, fichas, tazas... p es el lugar de donde salen.
+  efecto(tipo, p, dir = 1) {
+    if (!this.listo) return;
+    const ctx = this.ctx, t = this.ahora + 0.01, s = this._panner(p.x, p.y, p.z, tipo === 'carro' ? 3 : 1.2, 'equalpower'); s.connect(this.salida);
+    const nota = (f, t0, d, v, tipoOnda = 'sine', f2 = f) => { const o = ctx.createOscillator(), g = this._ganancia(0); o.type = tipoOnda; o.frequency.setValueAtTime(f, t0); o.frequency.exponentialRampToValueAtTime(f2, t0 + d); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + 0.006); g.gain.exponentialRampToValueAtTime(0.0004, t0 + d); o.connect(g).connect(s); o.start(t0); o.stop(t0 + d + 0.02); };
+    const soplo = (t0, d, v, tipoF, f, f2 = f, Q = 1) => { const b = ctx.createBufferSource(), fl = this._filtro(tipoF, f, Q), g = this._ganancia(0); b.buffer = this.buf.blanco; fl.frequency.setValueAtTime(f, t0); fl.frequency.exponentialRampToValueAtTime(f2, t0 + d); g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(v, t0 + d * 0.25); g.gain.linearRampToValueAtTime(0, t0 + d); b.connect(fl).connect(g).connect(s); b.start(t0, Math.random() * 6, d + 0.05); };
+    if (tipo === 'carta') { soplo(t, 0.13, 0.5, 'bandpass', 2200, 5200, 0.8); soplo(t + 0.16, 0.04, 0.3, 'lowpass', 900); }
+    if (tipo === 'ficha') for (let i = 0; i < 3; i++) { const k = t + i * 0.055 + Math.random() * 0.02; nota(3100 + Math.random() * 900, k, 0.06, 0.12, 'triangle'); nota(5200 + Math.random() * 900, k, 0.04, 0.06); }
+    if (tipo === 'gana') [523, 659, 784, 1047].forEach((f, i) => nota(f, t + i * 0.1, 0.5, 0.13, 'triangle'));
+    if (tipo === 'pierde') [330, 262].forEach((f, i) => nota(f, t + i * 0.2, 0.45, 0.1, 'triangle'));
+    if (tipo === 'taza') { nota(2350, t, 0.16, 0.08); nota(3720, t, 0.1, 0.05); }
+    if (tipo === 'sorbo') { soplo(t, 0.55, 0.13, 'bandpass', 900, 2600, 3); nota(210, t + 0.62, 0.12, 0.12, 'sine', 120); }
+    if (tipo === 'servir') for (let i = 0; i < 9; i++) nota(420 + i * 55 + Math.random() * 90, t + i * 0.09, 0.1, 0.05, 'sine', 620 + i * 70);
+    if (tipo === 'clic') { nota(1700, t, 0.025, 0.14, 'square'); }
+    if (tipo === 'hola') [392, 494].forEach((f, i) => nota(f, t + i * 0.12, 0.2, 0.05));
+    if (tipo === 'carro') { soplo(t, 3.4, 0.5, 'lowpass', 420, 260); soplo(t + 0.2, 3, 0.07, 'highpass', 2600); s.positionX.linearRampToValueAtTime(p.x + dir * 24, t + 3.4); }
+    setTimeout(() => s.disconnect(), tipo === 'carro' ? 4000 : 1600);
+  }
+  // gente platicando al fondo: ruido con el ritmo de las sílabas
+  _murmullo(c, lugares, vol) {
+    c.gente = this._ganancia(this.nivelGente ?? 1); c.gente.connect(c.proc);
+    for (const [x, z, f] of lugares) {
+      const p = this._panner(x, 1.2, z, 2.5, 'equalpower'), g = this._ganancia(0), a = this._filtro('bandpass', f, 3), b = this._filtro('bandpass', f * 2.6, 4), m = this._ganancia(0.5), src = this._fuente('rosa', c);
+      src.connect(a).connect(g); src.connect(b).connect(m).connect(g); g.connect(p).connect(c.gente);
+      let quedan = 0; this._cada(c, 110, 260, () => { if (--quedan < -4) quedan = 5 + Math.random() * 16; const t = this.ahora; g.gain.setTargetAtTime(quedan > 0 ? vol * (0.3 + Math.random()) : 0, t, 0.045); a.frequency.setTargetAtTime(f * (0.75 + Math.random() * 0.6), t, 0.05); });
+    }
+  }
+  ajustarGente(v) { this.nivelGente = v; if (this.capa?.gente) this.capa.gente.gain.setTargetAtTime(v, this.ahora, 0.4); }
+  _al(x, y, z) { return { x, y, z }; }
+  _casino(c) {
+    this._murmullo(c, [[-4, -2.4, 330], [4, -2.4, 420], [-4, 2.8, 380], [4, 2.8, 300], [0, -5.2, 360]], 1.1);
+    this._fuente('cafe', c).connect(this._filtro('lowpass', 200)).connect(this._ganancia(0.12)).connect(c.proc);
+    this._cada(c, 2600, 7000, () => { const l = Math.random() < 0.5 ? -1 : 1, z = -5 + Math.random() * 6, p = this._panner(l * 7.3, 1.3, z, 2, 'equalpower'), base = [523, 587, 659][Math.floor(Math.random() * 3)]; p.connect(c.gente); for (let i = 0; i < 5; i++) { const o = this.ctx.createOscillator(), g = this._ganancia(0), t = this.ahora + i * 0.11; o.type = 'triangle'; o.frequency.value = base * [1, 1.25, 1.5, 2, 1.5][i]; g.gain.setValueAtTime(0.09, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.2); o.connect(g).connect(p); o.start(t); o.stop(t + 0.22); } });
+    this._cada(c, 3000, 9000, () => { if (this.nivelGente !== 0.12) this.efecto('ficha', this._al(Math.random() < 0.5 ? -4 : 4, 0.8, Math.random() < 0.5 ? -2.4 : 2.8)); });
+  }
+  _cafe(c) {
+    this._murmullo(c, [[-2.6, -0.5, 340], [-3.6, 2.1, 300], [-0.9, 2.3, 430], [2.4, 1.9, 370]], 0.75);
+    this._fuente('cafe', c).connect(this._filtro('lowpass', 180)).connect(this._ganancia(0.14)).connect(c.proc);
+    this._cada(c, 3500, 9000, () => { if (this.nivelGente) this.efecto('taza', this._al(-4 + Math.random() * 7, 0.8, 1 + Math.random() * 3)); });
+    this._cada(c, 16000, 34000, () => {   // vapor de la cafetera
+      if (!this.nivelGente) return; const p = this._panner(2.9, 1.3, 4.5, 2, 'equalpower'), g = this._ganancia(0), t = this.ahora, s = this.ctx.createBufferSource(); s.buffer = this.buf.blanco; g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.16, t + 0.3); g.gain.setTargetAtTime(0, t + 2.2, 0.3); s.connect(this._filtro('highpass', 3200)).connect(g).connect(p).connect(c.proc); s.start(t, 0, 4);
+    });
+  }
+  _hotel(c) {
+    this._ola(c, -8, -22, { fuerza: 0.55, min: 7000, max: 12000, corte: 600 }); this._ola(c, 9, -24, { fuerza: 0.5, min: 8000, max: 13000, corte: 550 });
+    this._viento(c, 0.06);
+    this._cada(c, 15000, 40000, () => this._gaviota(c));
+    const p = this._panner(20, -10, -8, 10, 'equalpower'); p.connect(c.proc); this._fuente('cafe', c).connect(this._filtro('lowpass', 260)).connect(this._ganancia(0.3)).connect(p);   // ciudad a lo lejos
+  }
+
   // ---------- mezcla de cada escenario ----------
   _mar(c) {
     this._fuente('cafe', c).connect(this._filtro('lowpass', 220)).connect(this._ganancia(0.25)).connect(c.proc);

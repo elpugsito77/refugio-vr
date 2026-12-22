@@ -37,7 +37,7 @@ Así te aparece en tu biblioteca, junto a tus otras apps:
 - **Escoge un paisaje** y su **clima**: Original, Amanecer, Día, Atardecer o Noche; cuántas nubes y cuánta lluvia; truenos, estrellas y aurora.
 - **Dentro de la VR**, apunta y aprieta el **gatillo** (o **pellizca** con la mano) para usar el panel. El botón lateral lo muestra u oculta.
 - **Realidad mixta**: ves tu cuarto y el cielo del paisaje reemplaza tu techo.
-- **Música**: toca **Abrir Spotify** y escoge una playlist para pensar, o pega el link de tu canción o playlist (en Spotify: **Compartir → Copiar enlace**). Si solo suenan 30 segundos, toca **Iniciar sesión** en esa ventana una vez.
+- **Música**: toca **Abrir Spotify** y escoge una playlist para pensar, o pega el link de tu canción o playlist (en Spotify: **Compartir → Copiar enlace**). Si solo suenan 30 segundos, toca **Iniciar sesión** en esa ventana una vez. Dentro de la VR, toca **Elegir canción o playlist** en el panel para poner la canción que quieras.
 - **Calidad gráfica**: si los lentes no alcanzan 90 FPS, la calidad baja sola para que no haya tirones.
 
 ### Si algo falla

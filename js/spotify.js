@@ -32,8 +32,12 @@ export class Musica {
       uri: guardada?.uri || PLAYLISTS[0].uri,
       nombre: guardada?.nombre || PLAYLISTS[0].nombre,
       reproduciendo: false, listo: false, error: '',
+      cancion: null,        // { uri, titulo, artista } de la canción que suena, si se sabe
+      conCanciones: false,  // ya se cargó canciones.json
     };
     this.ctrl = null;
+    this._cargado = this.estado.uri;   // lo que tiene puesto el reproductor: una playlist o una canción
+    this._listas = {};
   }
 
   alCambiar(fn) { this.oyentes.push(fn); }
@@ -46,10 +50,81 @@ export class Musica {
 
   get todas() { return [...PLAYLISTS, ...this.mias]; }
 
+  // Para el panel de la VR: las playlists, y tus canciones sueltas juntas en "Mis canciones"
+  get grupos() {
+    const sueltas = this.mias.filter(m => m.uri.startsWith('spotify:track:'));
+    return [...(sueltas.length ? [{ uri: 'mias', nombre: 'Mis canciones' }] : []), ...this.mias.filter(m => !sueltas.includes(m)), ...PLAYLISTS];
+  }
+  get grupoActual() { return this.estado.uri.startsWith('spotify:track:') ? 'mias' : this.estado.uri; }
+
+  // Canciones de una playlist (vacío si Spotify no nos da la lista, como en las que agregas por link)
+  canciones(grupo = this.grupoActual) {
+    if (grupo === 'mias') return this.mias.filter(m => m.uri.startsWith('spotify:track:')).map(m => ({ uri: m.uri, titulo: m.nombre, artista: '' }));
+    return this._listas[grupo] || [];
+  }
+
+  async _cargarListas() {
+    try {
+      const r = await fetch('canciones.json');
+      if (!r.ok) return;
+      for (const [uri, l] of Object.entries(await r.json())) this._listas[uri] = l.map(([uri, titulo, artista]) => ({ uri, titulo, artista }));
+      this.estado.conCanciones = true; this._avisar();
+    } catch { }
+  }
+
+  // Pone una canción en concreto; al terminar sigue la siguiente de la misma lista.
+  elegirCancion(grupo, uri) {
+    const c = this.canciones(grupo).find(c => c.uri === uri);
+    if (!c) return;
+    if (!this.ctrl) { this.estado.error = 'El reproductor de Spotify no respondió. Recarga la página.'; this._avisar(); return; }
+    const g = grupo === 'mias' ? { uri, nombre: c.titulo } : this.todas.find(p => p.uri === grupo);
+    this.estado.uri = g.uri; this.estado.nombre = g.nombre; this.estado.error = ''; this.estado.cancion = c;
+    localStorage.setItem('refugio_musica', JSON.stringify({ uri: g.uri, nombre: g.nombre }));
+    this._cargar(uri);
+    this._avisar();
+  }
+
+  // Canción siguiente / anterior. Si no se conoce la lista, cambia de playlist como antes.
+  saltar(paso) {
+    const lista = this.canciones();
+    if (lista.length < 2 || !this.ctrl) return this.mover(paso);
+    const actual = this.estado.cancion?.uri || this.estado.uri;
+    const i = lista.findIndex(c => c.uri === actual);
+    const n = i < 0 ? (paso > 0 ? 0 : lista.length - 1) : (i + paso + lista.length) % lista.length;
+    this.elegirCancion(this.grupoActual, lista[n].uri);
+  }
+
+  _cargar(uri) {
+    this._alFinal = false; this._desde = Date.now();
+    if (uri === this._cargado) { this.ctrl.playFromStart(); return; }
+    this._cargado = uri;
+    this.ctrl.loadUri(uri); this.ctrl.play();
+  }
+
+  _alActualizar(d) {
+    const rep = !d.isPaused && !d.isBuffering;
+    this.estado.reproduciendo = rep;
+    if (!this._cargado.startsWith('spotify:track:')) {
+      // suena la playlist completa: Spotify nos dice en qué canción va
+      const c = d.playingURI && this.canciones().find(c => c.uri === d.playingURI);
+      if (c) this.estado.cancion = c;
+    } else if (Date.now() - this._desde > 2000) {   // (los primeros avisos aún son de la canción anterior)
+      // al terminar, Spotify a veces avisa "pausa" y a veces se queda en el último instante
+      const termino = d.duration > 0 && d.position >= d.duration - 50;
+      if (rep && !termino) this._alFinal = d.duration > 0 && d.position > d.duration - 1500;
+      else if (termino || (d.isPaused && this._alFinal)) {
+        this._alFinal = false;
+        if (this.canciones().length > 1) { this.saltar(1); return; }
+      }
+    }
+    this._avisar();
+  }
+
   // Crea el reproductor de Spotify dentro de `el` (una sola vez).
   montar(el) {
     if (this._montado) return;
     this._montado = true;
+    this._cargarListas();
     const plano = () => {   // por si la API de Spotify no carga: reproductor normal sin control desde la VR
       if (this.ctrl) return;
       el.innerHTML = `<iframe src="${aEmbed(this.estado.uri)}" width="100%" height="152" frameborder="0" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy"></iframe>`;
@@ -64,10 +139,7 @@ export class Musica {
         clearTimeout(espera);
         this.ctrl = ctrl;
         ctrl.addListener('ready', () => { this.estado.listo = true; this._avisar(); });
-        ctrl.addListener('playback_update', e => {
-          const rep = !e.data.isPaused && !e.data.isBuffering;
-          if (rep !== this.estado.reproduciendo) { this.estado.reproduciendo = rep; this._avisar(); }
-        });
+        ctrl.addListener('playback_update', e => this._alActualizar(e.data));
       });
     };
     const s = document.createElement('script');
@@ -78,9 +150,9 @@ export class Musica {
   }
 
   elegir(uri, nombre) {
-    this.estado.uri = uri; this.estado.nombre = nombre; this.estado.error = '';
+    this.estado.uri = uri; this.estado.nombre = nombre; this.estado.error = ''; this.estado.cancion = null;
     localStorage.setItem('refugio_musica', JSON.stringify({ uri, nombre }));
-    if (this.ctrl) { this.ctrl.loadUri(uri); this.ctrl.play(); }
+    if (this.ctrl) this._cargar(uri);
     else if (this._plano) this._plano.src = aEmbed(uri);
     this._avisar();
   }
@@ -123,7 +195,7 @@ export class Musica {
     const t = setInterval(() => {
       if (!v.closed) return;
       clearInterval(t);
-      if (this.ctrl) this.ctrl.loadUri(this.estado.uri);
+      if (this.ctrl) this.ctrl.loadUri(this._cargado);
       else if (this._plano) this._plano.src = aEmbed(this.estado.uri);
     }, 800);
   }

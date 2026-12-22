@@ -212,6 +212,13 @@ function aplicarModo() {
 // ---------- acciones (panel VR y menú) ----------
 function accion(id) {
   if (id.startsWith('escena:')) return ponerEscena(id.slice(7));
+  if (id.startsWith('grupo:')) {
+    const uri = id.slice(6);
+    panel.verGrupo(uri);
+    if (!musica.canciones(uri).length) { const p = musica.todas.find(p => p.uri === uri); if (p) musica.elegir(p.uri, p.nombre); }
+    return;
+  }
+  if (id.startsWith('cancion:')) { musica.elegirCancion(panel.grupoVisto, id.slice(8)); return; }
   switch (id) {
     case 'amb-': audio.setVolumen(audio.volumen - 0.1); break;
     case 'amb+': audio.setVolumen(audio.volumen + 0.1); break;
@@ -221,8 +228,14 @@ function accion(id) {
     case 'lluvia': cambiarClima({ lluvia: siguientePaso(clima.lluvia) }); break;
     case 'truenos': cambiarClima({ truenos: !clima.truenos }); break;
     case 'estrellas': cambiarClima({ estrellas: !clima.estrellas }); break;
-    case 'sig': musica.mover(1); break;
-    case 'ant': musica.mover(-1); break;
+    case 'sig': musica.saltar(1); break;
+    case 'ant': musica.saltar(-1); break;
+    case 'verMusica': panel.verMusica(true); break;
+    case 'volver': panel.verMusica(false); break;
+    case 'grupos-': panel.pagina('pagGrupos', -1); break;
+    case 'grupos+': panel.pagina('pagGrupos', 1); break;
+    case 'canciones-': panel.pagina('pagCanciones', -1); break;
+    case 'canciones+': panel.pagina('pagCanciones', 1); break;
     case 'balanceo': {
       const orden = Object.keys(MODOS_BALANCEO);
       ponerBalanceo(orden[(orden.indexOf(balanceo) + 1) % orden.length]);
@@ -524,7 +537,7 @@ function pintarMusica() {
   $('#musLista').innerHTML = PLAYLISTS.map(p => botonPlaylist(p, false)).join('');
   $('#musMias').innerHTML = musica.mias.map(p => botonPlaylist(p, true)).join('');
   $('#musError').textContent = e.error;
-  $('#musAhora').textContent = (e.reproduciendo ? '▶ Sonando: ' : 'Elegida: ') + e.nombre;
+  $('#musAhora').textContent = (e.reproduciendo ? '▶ Sonando: ' : 'Elegida: ') + (e.cancion && e.cancion.titulo !== e.nombre ? e.cancion.titulo + ' · ' : '') + e.nombre;
 }
 function abrirMusica() {
   musica.montar($('#musReproductor'));

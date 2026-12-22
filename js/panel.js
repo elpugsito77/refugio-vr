@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 
 const W = 1024, H = 800;
+const POR_PAGINA = 7;   // renglones por página en la lista de música
 
 function rr(g, x, y, w, h, r) {
   g.beginPath(); g.moveTo(x + r, y);
@@ -74,6 +75,8 @@ export class Panel {
     this.botones = [];
     this.hover = new Map();
     this.abierto = true;
+    this.vista = 'inicio';   // 'inicio' o 'musica' (playlists y sus canciones)
+    this.grupoVisto = null; this.pagGrupos = 0; this.pagCanciones = 0;
     this.pendienteColocar = false;
     this.ray = new THREE.Raycaster();
     this.dibujar();
@@ -113,12 +116,13 @@ export class Panel {
   // Redibuja el panel solo si algo de lo que muestra cambió (subir la imagen a la GPU es lo que da tirones).
   dibujar(forzar = false) {
     const g = this.g, a = this.app, e = a.musica.estado;
-    const firma = [a.escenaId, a.volAmb, a.calidad, a.balanceo, a.modoAR, a.cortina, a.pintando, e.nombre, e.reproduciendo, e.listo, e.error, JSON.stringify(a.clima), ...[...this.hover.values()].map(v => v === '__panel' ? '' : v)].join('|');
+    const firma = [a.escenaId, a.volAmb, a.calidad, a.balanceo, a.modoAR, a.cortina, a.pintando, this.vista, this.grupoVisto, this.pagGrupos, this.pagCanciones, a.musica.mias.length, e.conCanciones, e.cancion?.uri, e.uri, e.nombre, e.reproduciendo, e.listo, e.error, JSON.stringify(a.clima), ...[...this.hover.values()].map(v => v === '__panel' ? '' : v)].join('|');
     if (!forzar && firma === this._firma) return;
     this._firma = firma;
     this.botones = [];
     g.clearRect(0, 0, W, H);
     g.fillStyle = 'rgba(14,20,32,0.88)'; rr(g, 0, 0, W, H, 36); g.fill();
+    if (this.vista === 'musica') { this._dibujarMusica(g, a.musica); this.tex.needsUpdate = true; return; }
 
     texto(g, 'Refugio', 40, 52, 42, { peso: '700', alinear: 'left' });
     const actual = a.escenas.find(s => s.id === a.escenaId);
@@ -145,8 +149,10 @@ export class Panel {
     g.fillStyle = 'rgba(30,215,96,0.10)'; rr(g, 40, 360, W - 80, 220, 22); g.fill();
     texto(g, '♪ Spotify', 70, 395, 26, { alinear: 'left', color: '#1ed760', peso: '700' });
     texto(g, e.reproduciendo ? 'Sonando' : 'En pausa', W - 70, 395, 22, { alinear: 'right', color: '#9fb3c8' });
-    texto(g, e.nombre, 70, 450, 34, { alinear: 'left', peso: '700', max: 540 });
-    texto(g, e.error || 'Cambia de playlist con ⏮ ⏭', 70, 495, 22, { alinear: 'left', color: e.error ? '#ffb4a0' : '#b8c9da', max: 540 });
+    const suelta = !e.cancion || e.cancion.titulo === e.nombre;
+    texto(g, suelta ? e.nombre : e.cancion.titulo, 70, 440, 34, { alinear: 'left', peso: '700', max: 540 });
+    texto(g, e.error || (suelta ? '' : [e.cancion.artista, e.nombre].filter(Boolean).join(' · ')), 70, 480, 22, { alinear: 'left', color: e.error ? '#ffb4a0' : '#b8c9da', max: 540 });
+    this.boton('verMusica', 70, 506, 540, 60, (g, cx, cy) => texto(g, 'Elegir canción o playlist', cx, cy, 24));
     const by = 440, bw2 = 96;
     this.boton('ant', 650, by, bw2, 80, icono.ant);
     this.boton('play', 650 + bw2 + 12, by, bw2, 80, e.reproduciendo ? icono.pausa : icono.play);
@@ -173,6 +179,67 @@ export class Panel {
 
     this.tex.needsUpdate = true;
   }
+
+  // Playlists a la izquierda, canciones de la playlist elegida a la derecha.
+  _dibujarMusica(g, m) {
+    const e = m.estado, grupos = m.grupos;
+    const grupo = grupos.find(p => p.uri === this.grupoVisto) || grupos.find(p => p.uri === m.grupoActual) || grupos[0];
+    this.grupoVisto = grupo.uri;
+    const canciones = m.canciones(grupo.uri), sonando = e.cancion?.uri || e.uri;
+    this._totales = { pagGrupos: grupos.length, pagCanciones: canciones.length };
+    for (const k in this._totales) this[k] = Math.max(0, Math.min(this[k], Math.ceil(this._totales[k] / POR_PAGINA) - 1));
+
+    this.boton('volver', 40, 24, 150, 60, (g, cx, cy) => texto(g, '‹ Volver', cx, cy, 24));
+    texto(g, grupo.nombre, W - 40, 54, 30, { alinear: 'right', peso: '700', max: 330, color: '#1ed760' });
+
+    const y0 = 104, alto = 66, paso = 74, xi = 40, wi = 300, xd = 360, wd = W - 40 - xd;
+    const renglon = (id, x, y, w, t, sub, activo) => this.boton(id, x, y, w, alto, (g, cx, cy) => {
+      texto(g, t, x + 20, sub ? cy - 12 : cy, 24, { alinear: 'left', max: w - 40 });
+      if (sub) texto(g, sub, x + 20, cy + 17, 18, { alinear: 'left', peso: '400', color: '#b8c9da', max: w - 40 });
+    }, { activo });
+    const paginas = (clave, id, x, w) => {
+      const n = Math.ceil(this._totales[clave] / POR_PAGINA); if (n < 2) return;
+      const y = y0 + POR_PAGINA * paso, p = this[clave];
+      this.boton(id + '-', x, y, 90, 56, (g, cx, cy) => texto(g, '▲', cx, cy, 24), { deshab: p === 0 });
+      texto(g, `${p + 1} / ${n}`, x + w / 2, y + 28, 22, { color: '#b8c9da' });
+      this.boton(id + '+', x + w - 90, y, 90, 56, (g, cx, cy) => texto(g, '▼', cx, cy, 24), { deshab: p >= n - 1 });
+    };
+    const deLaPagina = (l, p) => l.slice(p * POR_PAGINA, (p + 1) * POR_PAGINA);
+    deLaPagina(grupos, this.pagGrupos).forEach((p, i) => renglon('grupo:' + p.uri, xi, y0 + i * paso, wi, p.nombre, '', p.uri === grupo.uri));
+    paginas('pagGrupos', 'grupos', xi, wi);
+    deLaPagina(canciones, this.pagCanciones).forEach((c, i) => renglon('cancion:' + c.uri, xd, y0 + i * paso, wd, c.titulo, c.artista, c.uri === sonando));
+    paginas('pagCanciones', 'canciones', xd, wd);
+    if (!canciones.length) {
+      const lineas = e.conCanciones
+        ? ['Esta lista suena completa, pero Spotify', 'no nos deja ver sus canciones.', 'Para elegir una, agrega el link de la canción', 'en la ventana de música de la página.']
+        : ['Cargando canciones…'];
+      lineas.forEach((t, i) => texto(g, t, xd + wd / 2, 300 + i * 38, 24, { color: '#b8c9da', peso: '400' }));
+    }
+
+    // lo que está sonando
+    g.fillStyle = 'rgba(30,215,96,0.10)'; rr(g, 40, 690, W - 80, 90, 22); g.fill();
+    const suelta = !e.cancion || e.cancion.titulo === e.nombre;
+    texto(g, suelta ? e.nombre : e.cancion.titulo, 66, 720, 26, { alinear: 'left', peso: '700', max: 560 });
+    texto(g, e.error || (e.reproduciendo ? 'Sonando' : 'En pausa') + (suelta ? '' : ' · ' + e.nombre), 66, 754, 20, { alinear: 'left', color: e.error ? '#ffb4a0' : '#b8c9da', max: 560 });
+    this.boton('ant', 660, 700, 96, 70, icono.ant);
+    this.boton('play', 766, 700, 96, 70, e.reproduciendo ? icono.pausa : icono.play);
+    this.boton('sig', 872, 700, 96, 70, icono.sig);
+  }
+
+  // Abre la lista en la playlist y la página de lo que está sonando.
+  verMusica(si) {
+    this.vista = si ? 'musica' : 'inicio';
+    if (si) {
+      const m = this.app.musica, e = m.estado, sonando = e.cancion?.uri || e.uri;
+      const pag = (l, uri) => Math.max(0, Math.floor(l.findIndex(x => x.uri === uri) / POR_PAGINA));
+      this.grupoVisto = m.grupoActual;
+      this.pagGrupos = pag(m.grupos, this.grupoVisto);
+      this.pagCanciones = pag(m.canciones(), sonando);
+    }
+    this.dibujar();
+  }
+  verGrupo(uri) { this.grupoVisto = uri; this.pagCanciones = 0; this.dibujar(); }
+  pagina(clave, paso) { this[clave] += paso; this.dibujar(); }
 
   mostrar() { this.abierto = true; this.asa.visible = true; for (const e of this.esquinas || []) e.visible = true; this.mesh.visible = true; this.orbe.visible = false; this.fpsMesh.visible = !!this._fpsTxt; this.dibujar(); }
   ocultar() { if (this.agarradoPor) return; this.abierto = false; this.asa.visible = false; for (const e of this.esquinas) e.visible = false; this.mesh.visible = false; this.orbe.visible = true; this.fpsMesh.visible = false; }
